@@ -28,67 +28,29 @@ dotnet build BBDownT.sln
 dotnet run --project BBDownT -- "https://www.bilibili.com/video/BV1qt4y1X7TW"
 ```
 
-### 打包为 nupkg 并安装为 dotnet tool
+### 打包并重装 
 
-本仓库的工程已配置 `PackAsTool`，打出的 nupkg 就是 dotnet tool 包，命令名为 `BBDownT`：
-
-```
-dotnet pack BBDownT/BBDownT.csproj -c Release -o artifacts
-```
-
-产物为 `artifacts/BBDownT.<版本号>.nupkg`（版本号取自 `BBDownT/BBDownT.csproj`，当前为 `BBDownT.2.1.6.nupkg`，包 ID 与 nuget.org 上的同名包一致）。
-
-安装为全局命令（用 `--source` 而**不是** `--add-source`）：
+Windows 下可以用仓库根的 `install.ps1` ：重新打包并以本机 nupkg 重装：
 
 ```
-dotnet tool install --global --source ./artifacts BBDownT
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-> `--add-source` 只是**追加**源，nuget.org 仍会参与解析。上游已把 `BBDownT` 发到了 nuget.org（当前最新 `2.1.7`），而 `dotnet tool install` 默认解析所有源中的最高版本，因此会装到上游的 `2.1.7` 而不是本地的 `2.1.6`。`--source` 会用给定源**替换**全部源，只从 `./artifacts` 解析。
+*PS: `--update` 在 Windows 下从 store 内运行时会退化为分离式后台进程（结果写入 `BBDownT.update.result.json`，下次启动才汇报），而 `install.ps1` 一直阻塞到完成，适合脚本化或 CI 之外的本地迭代。脚本不使用 `--update`，因此不会生成上述中间文件。*
 
-只想在单个目录内使用时，可以装成局部工具：
-
-```
-dotnet tool install --tool-path ./tools --source ./artifacts BBDownT
-./tools/BBDownT.exe "https://www.bilibili.com/video/BV1qt4y1X7TW"
-```
-
-重新打包后更新，或卸载：
+常用参数：
 
 ```
-dotnet tool update --global --source ./artifacts BBDownT
-dotnet tool uninstall --global BBDownT
+.\install.ps1                                  # 打包到 <仓库根>\artifacts 并重装（默认）
+.\install.ps1 -NoPack                          # 跳过打包，直接用 artifacts 里已有的 nupkg 重装
+.\install.ps1 -NoPack -SourceDir D:\artifacts  # 指定其它 nupkg 源目录
+.\install.ps1 -Global | -Local | -ToolPath X   # 显式指定作用域（默认自动探测）
+.\install.ps1 -SkipRecordSource                # 不写 BBDownT --set-update-source 记录
 ```
 
-*PS: 本地包的 ID 与命令名和 nuget.org 上的 `BBDownT` 完全一致，不能与上游包同时安装。若之前装过上游版本，请先 `dotnet tool uninstall --global BBDownT` 再装本地包；从上游高版本回退到本地低版本时需要追加 `--allow-downgrade`。另外本地包版本号（`2.1.6`）与上游在 nuget.org 上的同名版本相同，无法再靠 `--add-source ./artifacts --version <版本>` 区分来源，要装本地包只能用上面的替换源或 `--configfile` 方式。安装时若提示找不到包，通常是 NuGet 官方源被镜像拦截或网络不可达，可以补一个只含本地源的 `nuget.config` 后改用 `--configfile` 安装：*
+实现要点与 `--update` 保持一致：只使用 `--source`（替换全部源，不会装到上游同名版本）、统一 `uninstall` + `install` 而非 `dotnet tool update`、版本不高于已装版本时自动追加 `--allow-downgrade`、卸载失败仅告警并继续安装、安装前后备份/补缺恢复 cookie 与配置文件。差别在于：脚本不做旧程序集的文件占用探测，改为执行前直接检查是否有正在运行的 `BBDownT`（有则拒绝继续，避免卸载半失败留下跑旧代码的安装），且不做落地程序集与源包的 SHA-256 比对，收尾只校验 `dotnet tool list` 的版本与候选包一致并确认 store 里的 `BBDownT.dll` 存在。
 
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <clear />
-    <add key="local" value="artifacts" />
-  </packageSources>
-</configuration>
-```
-
-```
-dotnet tool install --global --configfile ./nuget.config BBDownT
-```
-
-### 重新打包并重装 (--update)
-
-以 dotnet tool 形式安装后，可以让程序重新打包本机源码并重装：
-
-```
-# 首次执行一次: 记录包含 nupkg 的源目录（换机器或移动仓库后需重新记录）
-BBDownT --set-update-source ./artifacts
-
-# 重新打包并重装
-BBDownT --update
-```
-
-*PS: 两个参数都需单独使用，不能与视频地址或其他参数一起传入。`--update` 只在以 dotnet tool 安装（全局或局部）时有效，独立二进制与 `dotnet run` 形态会拒绝并给出 `dotnet pack` + `dotnet tool install` 的手动指引；源目录取 `--set-update-source` 的记录，未记录时会尝试从安装位置推断仓库内的 `artifacts`，只使用本机 nupkg 源，不从上游拉取任何文件；源目录位于仓库内时先重新打包，不在仓库内时跳过打包；重装后会比对落地 `BBDownT.dll` 与源包的 SHA-256，比对不过就按失败处理（常见于旧程序集仍被正在运行的 BBDownT 占用）；Windows 下从 store 运行时转为分离式后台进程，结果写入 `BBDownT.update.result.json`，下次启动时汇报。更新前会自动备份 `BBDownT.data`/`BBDownTTV.data`/`BBDownTApp.data`/`BBDownT.config`/`BBDownT.archives`/`BBDownT.web.json`（cookie 与配置），更新后原样放回，不会丢失。*
+未检测到已安装的 dotnet tool 时会自动走首次安装路径（全局安装），因此从零开始也能一条命令完成。要求本机装有 .NET SDK 9，脚本兼容 Windows PowerShell 5.1 与 PowerShell 7。
 
 ### 发布独立二进制
 

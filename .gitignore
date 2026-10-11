@@ -377,3 +377,16 @@ BBDownT.web.json
 /BBDownT/*.mp4
 /BBDownT/*.xml
 /BBDownT/*.ass
+# 下载会按视频标题自动建子目录，里面的成片/音轨/弹幕/元数据同样忽略
+/BBDownT/**/*.mp4
+/BBDownT/**/*.m4a
+/BBDownT/**/*.flac
+/BBDownT/**/*.aac
+/BBDownT/**/*.mkv
+/BBDownT/**/*.xml
+/BBDownT/**/*.ass
+/BBDownT/**/*.srt
+/BBDownT/**/bbdown.json
+
+# 按 README 用 `dotnet tool install --tool-path ./tools` 装到本地的工具目录，以及本地探针脚本产物
+/tools/
