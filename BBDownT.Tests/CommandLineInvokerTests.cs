@@ -184,6 +184,33 @@ public class CommandLineInvokerTests
         Assert.Equal(3, boundOption.DelayPerVideo);
     }
 
+    [Theory]
+    [InlineData("", 3)]
+    [InlineData("0", 0)]
+    [InlineData("20", 20)]
+    public async Task UpdateDownloaded_BindsThreeSecondDirectoryDelayUnlessOverridden(string delayArgument, int expected)
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, _) =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        }));
+
+        var args = new List<string> { "ud" };
+        if (delayArgument.Length > 0)
+        {
+            args.Add("--delay-per-video");
+            args.Add(delayArgument);
+        }
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(args.ToArray()));
+
+        Assert.NotNull(boundOption);
+        Assert.Equal(expected, boundOption.DelayPerVideo);
+    }
+
     [Fact]
     public async Task UpdateDownloaded_WithoutDirectory_BindsEmptyDirectory()
     {

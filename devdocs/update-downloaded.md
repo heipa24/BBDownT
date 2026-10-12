@@ -78,7 +78,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——追更时应保持与当初一致的模板。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
 
-逐目录串行，目录间等待 `--delay-per-video`；单项失败只计数不中断，末尾抛 `InvalidOperationException` 汇总，错误展示与根命令共用 `Program.RunWithFailureReportingAsync`。
+逐目录串行，目录间等待 `--delay-per-video`（ud 没写该参数时由 `UpdateDownloadedBinder` 补成 3 秒默认，见 `UpdateDownloaded.DefaultDirectoryDelaySeconds`）；单项失败只计数不中断，末尾抛 `InvalidOperationException` 汇总，错误展示与根命令共用 `Program.RunWithFailureReportingAsync`。
 
 ## 外挂元数据两步化（--export-metadata / --apply-metadata / --concurrent-mux）
 

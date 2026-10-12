@@ -163,7 +163,7 @@ Options:
   --save-archives-to-file                                      将下载过的视频记录到本地文件中, 用于后续跳过下载同个视频
   --delay-per-page <delay-per-page>                            设置下载合集分P之间的下载间隔时间(单位: 秒, 默认无间隔)
   --download-all                                               导出UP主空间TXT清单后，按清单逐条下载全部投稿
-  --delay-per-video <delay-per-video>                          批量下载时视频之间的间隔秒数，默认10，0为不等待
+  --delay-per-video <delay-per-video>                          批量下载时视频之间的间隔秒数，默认10；update-downloaded(ud) 的目录之间默认3，0为不等待
   --host <host>                                                指定BiliPlus host(使用BiliPlus需要access_token, 不需要cookie, 解析服务器能够获取你账号的大部分权限!)
   --ep-host <ep-host>                                          指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)
   --tv-host <tv-host>                                          自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)
@@ -510,7 +510,7 @@ BBDownT ud "D:\Anime" --export-metadata
 BBDownT ud "D:\Anime" --apply-metadata -cm 4
 ```
 
-**为什么快**：`--metadata-only` 慢在三处——刷新前照样跑完下载侧的全部接口请求；每个文件都要先 ffprobe 读回原文件标签、再让 ffmpeg 整读整写一遍、最后再 ffprobe 校验一次时长；而且全程串行，目录之间还要等 `--delay-per-video`（默认 10 秒）。导出步骤把"取数据 + 读原文件标签"一次性落到 sidecar 里，写回步骤不再调任何接口，并且同时跑 `-cm` 个。剩下还能省的就是下面这三条。
+**为什么快**：`--metadata-only` 慢在三处——刷新前照样跑完下载侧的全部接口请求；每个文件都要先 ffprobe 读回原文件标签、再让 ffmpeg 整读整写一遍、最后再 ffprobe 校验一次时长；而且全程串行，目录之间还要等 `--delay-per-video`（ud 目录之间默认 3 秒）。导出步骤把"取数据 + 读原文件标签"一次性落到 sidecar 里，写回步骤不再调任何接口，并且同时跑 `-cm` 个。剩下还能省的就是下面这三条。
 
 **章节与混流同源**：番剧的 `Main`/`Intro`/`Outro` 命名与"章节铺满整集时长"只存在于播放响应的片头片尾分段里（详见 `devdocs/bangumi-chapters.md`），普通视频的章节来自 player 接口。所以导出按混流同样的顺序取章节：player 接口的 `view_points` → 播放响应的分段 → 文件里已有的章节。少了中间那一层，番剧就会一路退到"文件里已有的章节"，把早年写入的 `正片` 或空标题原样抄进 sidecar，写回等于什么都没刷。代价是番剧每集多一次播放接口请求（只在 `view_points` 为空时才发）；实测该字段在需要大会员的试看响应里同样存在，会员过期也能拿到章节。
 
@@ -609,7 +609,7 @@ BBDownT ud "D:\Anime" --only-show-info
 
 追更时如果上游改了标题、或自定义的 `-F`/`-M` 与当初下载时不一致，程序会拼出另一个文件名而认不出既有成品，从而重下一遍；保持与当初一致的模板就不会出现这种情况。`--apply-metadata` 不受这条影响：它按 sidecar 里记的文件名定位，与当前模板无关（但视频改名后需要重新 `--export-metadata`）。
 
-逐目录串行执行，目录之间等待 `--delay-per-video`（默认 10 秒）；单个目录失败只记录并继续，结束时汇总"共 N 个目录，成功 n，失败 f，耗时 t"，有失败则以非零码退出。旧版 `bbdown.json` 在首次追更后会被自动补写上新字段。`--apply-metadata` 是唯一不按这套节奏执行的模式：它一次扫描整棵目录树、按 `-cm` 并发，不等待 `--delay-per-video`（没有接口要限速）。
+逐目录串行执行，目录之间等待 `--delay-per-video`（ud 不写该参数时默认 3 秒）；单个目录失败只记录并继续，结束时汇总"共 N 个目录，成功 n，失败 f，耗时 t"，有失败则以非零码退出。旧版 `bbdown.json` 在首次追更后会被自动补写上新字段。`--apply-metadata` 是唯一不按这套节奏执行的模式：它一次扫描整棵目录树、按 `-cm` 并发，不等待 `--delay-per-video`（没有接口要限速）。
 
 **大会员过期后的迁移**：`bbdown.json` 的全部字段要么来自视频/番剧详情接口（`media`、分P 的 `cid`/`title`/`dur`），要么来自本地命令行参数（`download`），都不经过受会员权限限制的播放接口。因此大会员时期下载的目录，会员过期后用 `BBDownT ud <目录> --json-only` 也能完整迁移到新结构；`--metadata-only` 对这类目录同样可用（接口只返回试看片段时会先用 ffprobe 校验既有文件是完整正片再刷新）。唯一拿不到的是流级字段（`quality`/`fps`/`codecs`），已有旧值会保留、没有则缺省，不影响追更。
 

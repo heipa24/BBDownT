@@ -77,7 +77,7 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> SaveArchivesToFile = new(["--save-archives-to-file"], "将下载过的视频记录到本地文件中, 用于后续跳过下载同个视频");
     private static readonly Option<string> DelayPerPage = new(["--delay-per-page"], "设置下载合集分P之间的下载间隔时间(单位: 秒, 默认无间隔)");
     private static readonly Option<bool> DownloadAll = new(["--download-all"], "导出UP主空间TXT清单后，按清单逐条下载全部投稿");
-    private static readonly Option<int> DelayPerVideo = new(["--delay-per-video"], "批量下载时视频之间的间隔秒数，默认10，0为不等待");
+    private static readonly Option<int> DelayPerVideo = new(["--delay-per-video"], "批量下载时视频之间的间隔秒数，默认10；update-downloaded(ud) 的目录之间默认3，0为不等待");
     private static readonly Option<string> FilePattern = new(["--file-pattern", "-F"], 
         $"使用内置变量自定义单P存储文件名:\r\n\r\n" + 
         $"<videoTitle>: 视频主标题\r\n" + 
@@ -333,9 +333,15 @@ internal static class CommandLineInvoker
 
     internal class UpdateDownloadedBinder : BinderBase<UpdateDownloadedRequest>
     {
-        protected override UpdateDownloadedRequest GetBoundValue(BindingContext bindingContext) => new(
-            MyOptionBinder.Bind(bindingContext.ParseResult, ""),
-            bindingContext.ParseResult.GetValueForArgument(UpdateDownloadedDir) ?? "");
+        protected override UpdateDownloadedRequest GetBoundValue(BindingContext bindingContext)
+        {
+            var option = MyOptionBinder.Bind(bindingContext.ParseResult, "");
+            // 只补默认: 显式写出的值(含 0 即不等待)原样保留
+            if (!bindingContext.ParseResult.HasOption(DelayPerVideo))
+                option.DelayPerVideo = UpdateDownloaded.DefaultDirectoryDelaySeconds;
+            return new UpdateDownloadedRequest(option,
+                bindingContext.ParseResult.GetValueForArgument(UpdateDownloadedDir) ?? "");
+        }
     }
 
     /// <summary>

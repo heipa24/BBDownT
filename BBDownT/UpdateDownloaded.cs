@@ -22,6 +22,13 @@ internal static class UpdateDownloaded
     /// </summary>
     internal readonly record struct Targets(string ExecDir, IReadOnlyList<string> MetadataDirs);
 
+    /// <summary>
+    /// 目录之间等待的默认秒数，由命令行 binder 在用户没写 --delay-per-video 时补上
+    /// （只有 binder 分得清"没给"和"给了 10"，直接调 RunAsync 的测试与调用方仍看到 MyOption 的默认值）。
+    /// 追更多在刷已有产物，根命令那 10 秒白等在这里纯属浪费。
+    /// </summary>
+    internal const int DefaultDirectoryDelaySeconds = 3;
+
     internal static string? Validate(MyOption option)
     {
         if (option.SubOnly) return "--sub-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--apply-metadata 与 --json-only";
