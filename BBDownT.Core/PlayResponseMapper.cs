@@ -7,6 +7,12 @@ namespace BBDownT.Core;
 
 internal static class PlayResponseMapper
 {
+    // 章节标题: 实测 WEB 番剧接口只给片头/片尾两类分段, 其余空隙统称 Main
+    private const string MainChapterTitle = "Main";
+
+    // 接口的 start/end 是秒, 与 timelength/1000 取整后可能只差 1 秒, 短于该值的空隙不值得成为一个章节
+    private const int MinGapSeconds = 2;
+
     internal static void MapIntl(
         JsonElement documentRoot,
         ParsedResult parsedResult,
@@ -252,35 +258,79 @@ internal static class PlayResponseMapper
             JsonValueKind.Object => [clipList],
             _ => new List<JsonElement>()
         };
-        parsedResult.ExtraPoints.AddRange(clips.Select(clip => new ViewPoint
-        {
-            title = GetClipTitle(clip),
-            start = clip.GetProperty("start").GetInt32(),
-            end = clip.GetProperty("end").GetInt32()
-        }));
-        parsedResult.ExtraPoints.Sort((left, right) => left.start.CompareTo(right.start));
 
-        var pointsWithMainSegments = new List<ViewPoint>();
-        var lastEnd = 0;
-        foreach (var point in parsedResult.ExtraPoints)
+        //实测约六成番剧(PV/花絮分P、动态漫、短篇)返回空数组, 此时不产生任何章节
+        if (clips.Count == 0)
         {
-            if (lastEnd < point.start)
+            return;
+        }
+
+        var duration = parsedResult.TotalDurationSeconds;
+        var points = new List<ViewPoint>();
+        foreach (var clip in clips)
+        {
+            var start = clip.GetProperty("start").GetInt32();
+            var end = clip.GetProperty("end").GetInt32();
+            if (duration > 0)
             {
-                pointsWithMainSegments.Add(new ViewPoint
+                start = Math.Min(start, duration);
+                end = Math.Min(end, duration);
+            }
+            if (start < end)
+            {
+                points.Add(new ViewPoint
                 {
-                    title = "正片",
-                    start = lastEnd,
-                    end = point.start
+                    title = GetClipTitle(clip),
+                    start = start,
+                    end = end
                 });
             }
-            pointsWithMainSegments.Add(point);
+        }
+
+        points.Sort((left, right) => left.start.CompareTo(right.start));
+
+        var tiledPoints = new List<ViewPoint>();
+        var lastEnd = 0;
+        foreach (var point in points)
+        {
+            //分段重叠时以后一段为准, 否则 ffmpeg 会拿到倒序章节
+            var start = Math.Max(point.start, lastEnd);
+            if (start >= point.end)
+            {
+                continue;
+            }
+            if (start - lastEnd >= MinGapSeconds)
+            {
+                tiledPoints.Add(new ViewPoint
+                {
+                    title = MainChapterTitle,
+                    start = lastEnd,
+                    end = start
+                });
+            }
+            point.start = start;
+            tiledPoints.Add(point);
             lastEnd = point.end;
         }
-        parsedResult.ExtraPoints = pointsWithMainSegments;
+
+        //最后一段之后到整集时长之间同样是正片, 时长未知(0)时不猜
+        if (duration > 0 && duration - lastEnd >= MinGapSeconds)
+        {
+            tiledPoints.Add(new ViewPoint
+            {
+                title = MainChapterTitle,
+                start = lastEnd,
+                end = duration
+            });
+        }
+
+        parsedResult.ExtraPoints = tiledPoints;
     }
 
     /// <summary>
-    /// 番剧分段标题: 片头->Intro, 片尾->Outro, 其它回退接口文案
+    /// 番剧分段标题: 片头->Intro, 片尾->Outro, 其它回退接口文案。
+    /// 实测 WEB 番剧接口只有 CLIP_TYPE_OP/ED 且文案恒为「即将跳过片头/片尾」,
+    /// toastText 回退服务于不带 clipType 的 APP/gRPC 响应与将来可能出现的新枚举。
     /// </summary>
     private static string GetClipTitle(JsonElement clip)
     {
@@ -304,7 +354,7 @@ internal static class PlayResponseMapper
             return "Outro";
 
         var title = raw.Replace("即将跳过", "").Trim();
-        return string.IsNullOrEmpty(title) ? "正片" : title;
+        return string.IsNullOrEmpty(title) ? MainChapterTitle : title;
     }
 
     internal static string GetVideoCodec(string code)

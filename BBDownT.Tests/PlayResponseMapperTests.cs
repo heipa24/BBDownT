@@ -263,15 +263,16 @@ public class PlayResponseMapperTests
               ]
             }
             """);
+        // 时长未知(0)时不猜尾部章节
         var result = new ParsedResult();
 
         PlayResponseMapper.MapClipInfo(document.RootElement, result);
 
         Assert.Collection(
             result.ExtraPoints,
-            point => AssertPoint(point, "正片", 0, 10),
+            point => AssertPoint(point, "Main", 0, 10),
             point => AssertPoint(point, "Intro", 10, 20),
-            point => AssertPoint(point, "正片", 20, 30),
+            point => AssertPoint(point, "Main", 20, 30),
             point => AssertPoint(point, "Outro", 30, 40));
     }
 
@@ -289,7 +290,7 @@ public class PlayResponseMapperTests
 
         Assert.Collection(
             result.ExtraPoints,
-            point => AssertPoint(point, "正片", 0, 5),
+            point => AssertPoint(point, "Main", 0, 5),
             point => AssertPoint(point, "Intro", 5, 15));
     }
 
@@ -311,8 +312,155 @@ public class PlayResponseMapperTests
         Assert.Collection(
             result.ExtraPoints,
             point => AssertPoint(point, "广告", 0, 8),
-            point => AssertPoint(point, "正片", 8, 90),
+            point => AssertPoint(point, "Main", 8, 90),
             point => AssertPoint(point, "Outro", 90, 100));
+    }
+
+    [Fact]
+    public void BangumiClipInfo_AppendsTrailingMainUpToEpisodeDuration()
+    {
+        // 咒术回战 ep809337: 只有片头 307-395, 整集 1419 秒
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "clipType": "CLIP_TYPE_OP", "toastText": "即将跳过片头", "start": 307, "end": 395 }
+              ]
+            }
+            """);
+        var result = new ParsedResult { TotalDurationSeconds = 1419 };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Collection(
+            result.ExtraPoints,
+            point => AssertPoint(point, "Main", 0, 307),
+            point => AssertPoint(point, "Intro", 307, 395),
+            point => AssertPoint(point, "Main", 395, 1419));
+    }
+
+    [Theory]
+    // 关于我转生变成史莱姆这档事 ep1396055: 片尾 1388-1476, 整集 1481 秒
+    [InlineData(1481, true)]
+    [InlineData(1477, false)]
+    public void BangumiClipInfo_AppendsTrailingMainOnlyBeyondGapThreshold(int duration, bool expectTrailingMain)
+    {
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "clipType": "CLIP_TYPE_ED", "toastText": "即将跳过片尾", "start": 1388, "end": 1476 }
+              ]
+            }
+            """);
+        var result = new ParsedResult { TotalDurationSeconds = duration };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Equal(expectTrailingMain ? 3 : 2, result.ExtraPoints.Count);
+        AssertPoint(result.ExtraPoints[0], "Main", 0, 1388);
+        AssertPoint(result.ExtraPoints[1], "Outro", 1388, 1476);
+        if (expectTrailingMain)
+        {
+            AssertPoint(result.ExtraPoints[2], "Main", 1476, duration);
+        }
+    }
+
+    [Fact]
+    public void BangumiClipInfo_ClipsSegmentsThatExceedEpisodeDuration()
+    {
+        // 鬼灭之刃 ep830494 形态: 片尾标到 2430, 但整集只有 2302 秒
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "clipType": "CLIP_TYPE_ED", "toastText": "即将跳过片尾", "start": 2004, "end": 2430 }
+              ]
+            }
+            """);
+        var result = new ParsedResult { TotalDurationSeconds = 2302 };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Collection(
+            result.ExtraPoints,
+            point => AssertPoint(point, "Main", 0, 2004),
+            point => AssertPoint(point, "Outro", 2004, 2302));
+    }
+
+    [Fact]
+    public void BangumiClipInfo_IgnoresOverlappingSegments()
+    {
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "clipType": "CLIP_TYPE_OP", "start": 0, "end": 100 },
+                { "clipType": "CLIP_TYPE_ED", "start": 90, "end": 180 }
+              ]
+            }
+            """);
+        var result = new ParsedResult { TotalDurationSeconds = 180 };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Collection(
+            result.ExtraPoints,
+            point => AssertPoint(point, "Intro", 0, 100),
+            point => AssertPoint(point, "Outro", 100, 180));
+    }
+
+    [Fact]
+    public void BangumiClipInfo_KeepsSegmentsFullyBeyondEpisodeDuration()
+    {
+        // 实测匿名试看响应: timelength 是整集时长, clip 区间按整集给出, 裁剪后仍保留章节
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "clipType": "CLIP_TYPE_OP", "toastText": "即将跳过片头", "start": 0, "end": 89 },
+                { "clipType": "CLIP_TYPE_ED", "toastText": "即将跳过片尾", "start": 1330, "end": 1420 }
+              ]
+            }
+            """);
+        var result = new ParsedResult { TotalDurationSeconds = 1420 };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Collection(
+            result.ExtraPoints,
+            point => AssertPoint(point, "Intro", 0, 89),
+            point => AssertPoint(point, "Main", 89, 1330),
+            point => AssertPoint(point, "Outro", 1330, 1420));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("\"text\"")]
+    public void BangumiClipInfo_WritesNothingWhenClipListIsEmptyOrUnusable(string shape)
+    {
+        using var document = JsonDocument.Parse($"{{ \"clip_info_list\": {shape} }}");
+        var result = new ParsedResult { TotalDurationSeconds = 600 };
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Empty(result.ExtraPoints);
+    }
+
+    [Fact]
+    public void BangumiClipInfo_UsesMainTitleWhenToastTextIsBlank()
+    {
+        using var document = JsonDocument.Parse("""
+            {
+              "clip_info_list": [
+                { "toastText": "", "start": 10, "end": 20 }
+              ]
+            }
+            """);
+        var result = new ParsedResult();
+
+        PlayResponseMapper.MapClipInfo(document.RootElement, result);
+
+        Assert.Collection(
+            result.ExtraPoints,
+            point => AssertPoint(point, "Main", 0, 10),
+            point => AssertPoint(point, "Main", 10, 20));
     }
 
     [Fact]

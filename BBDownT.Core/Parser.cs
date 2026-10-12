@@ -296,7 +296,7 @@ public static partial class Parser
             PlayResponseMapper.MapDurl(root, parsedResult);
         }
 
-        // 番剧片头片尾转分段信息, 预计效果: 正片? -> 片头 -> 正片 -> 片尾
+        // 番剧片头片尾转分段信息, 章节铺满整集: Main? -> Intro -> Main -> Outro -> Main?
         if (bangumi)
         {
             PlayResponseMapper.MapClipInfo(root, parsedResult);
