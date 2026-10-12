@@ -80,6 +80,77 @@ public class CommandLineInvokerTests
     }
 
     [Fact]
+    public async Task SidecarMetadataOptions_AreRegisteredAndBound()
+    {
+        var export = await BindAsync(["-em"]);
+        var apply = await BindAsync(["--apply-metadata"]);
+
+        Assert.True(export.MetadataExport);
+        Assert.False(apply.MetadataExport);
+        Assert.True(apply.MetadataApply);
+    }
+
+    [Fact]
+    public async Task ConcurrentMuxOption_DefaultsToFour_AndBindsExplicitValue()
+    {
+        var defaults = await BindAsync([]);
+        var explicitValue = await BindAsync(["-cm", "8"]);
+
+        Assert.Equal(4, defaults.ConcurrentMux);
+        Assert.Equal(8, explicitValue.ConcurrentMux);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("17")]
+    public async Task ConcurrentMuxOption_RejectsOutOfRange(string value)
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(option =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        });
+
+        Assert.NotEqual(0, await rootCommand.InvokeAsync(["BV1xx411c7mD", "-cm", value]));
+        Assert.Null(boundOption);
+    }
+
+    [Fact]
+    public async Task UpdateDownloaded_BindsExportAndApplyAliases()
+    {
+        MyOption? boundOption = null;
+        string? boundDir = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, dir) =>
+        {
+            boundOption = option;
+            boundDir = dir;
+            return Task.CompletedTask;
+        }));
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(["ud", "D:\\anime", "--export-metadata", "-cm", "6"]));
+
+        Assert.NotNull(boundOption);
+        Assert.Equal("D:\\anime", boundDir);
+        Assert.Equal("", boundOption.Url);
+        Assert.True(boundOption.MetadataExport);
+        Assert.Equal(6, boundOption.ConcurrentMux);
+    }
+
+    private static async Task<MyOption> BindAsync(string[] args)
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(option =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        });
+        await rootCommand.InvokeAsync(["BV1xx411c7mD", ..args]);
+        return boundOption!;
+    }
+
+    [Fact]
     public async Task UpdateDownloaded_BindsDirectoryAndInheritedRootOptions()
     {
         MyOption? boundOption = null;

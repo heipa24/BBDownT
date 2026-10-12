@@ -290,6 +290,206 @@ internal partial class Program
     }
 
     /// <summary>
+    /// --export-metadata: 把已存在成片的元数据写到视频外部(&lt;视频名&gt;.meta.json 与 &lt;视频名&gt;.meta/ 附属目录),
+    /// 全程不进 playurl、不下载媒体、不重写视频。写出内容与 --metadata-only 一次刷新所用的入参一一对应,
+    /// 因此 --apply-metadata 只读这些文件即可, 既不调接口也不再 ffprobe 原文件。
+    /// 尽力而为: 单个分P失败只记日志, 绝不让整批导出中断。
+    /// </summary>
+    internal static async Task ExportMetadataSidecars(MyOption myOption, VInfo vInfo, IReadOnlyList<Page> pages,
+        string savePathFormat, string input, string apiType, string lang,
+        Func<string, string, Task>? downloadCover = null, Func<string[], string?>? readProbe = null,
+        Func<string, string, Task<List<ViewPoint>>>? fetchPoints = null,
+        Func<Page, string, Task<List<SidecarSubtitle>>>? saveSubtitles = null)
+    {
+        downloadCover ??= (url, path) => DownloadFileAsync(url, path, new DownloadConfig());
+        fetchPoints ??= FetchPointsAsync;
+        saveSubtitles ??= (page, assets) => ExportSidecarSubtitlesAsync(myOption, page, assets);
+        var pagesCount = vInfo.PagesInfo.Count;
+        var written = 0;
+        var skipped = 0;
+        foreach (var p in pages)
+        {
+            try
+            {
+                if (await ExportOnePageSidecar(myOption, vInfo, p, pagesCount, savePathFormat, input, apiType,
+                        lang, downloadCover, readProbe, fetchPoints, saveSubtitles))
+                    written++;
+                else
+                    skipped++;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                skipped++;
+                LogWarn($"导出 P{p.index} 的外挂元数据失败: {ex.Message}");
+            }
+        }
+        Log($"外挂元数据导出完成：写出 {written} 个 sidecar, 跳过 {skipped} 个 (未改动任何视频文件)");
+    }
+
+    private static async Task<bool> ExportOnePageSidecar(MyOption myOption, VInfo vInfo, Page p, int pagesCount,
+        string savePathFormat, string input, string apiType, string lang,
+        Func<string, string, Task> downloadCover, Func<string[], string?>? readProbe,
+        Func<string, string, Task<List<ViewPoint>>> fetchPoints,
+        Func<Page, string, Task<List<SidecarSubtitle>>> saveSubtitles)
+    {
+        var videoPath = ResolveSidecarTargetPath(myOption, vInfo, p, pagesCount, savePathFormat, apiType);
+        if (videoPath is null)
+        {
+            Log($"跳过 P{p.index}: 找不到已存在的输出文件, 该集要么还没下载, 要么文件名与 bbdown.json/-F 模板都对不上");
+            return false;
+        }
+
+        var sidecarPath = MetadataSidecarIO.SidecarPathFor(videoPath);
+        if (myOption.OnlyShowInfo)
+        {
+            Log($"[干跑] 将写出 {sidecarPath} (不下载、不改动视频)");
+            return true;
+        }
+
+        // 原文件的容器/流级标签要在导出时就读回来: 刷新写 -map_metadata -1 关闭继承,
+        // 音频语言、字幕标题这类接口拿不到的标签只能靠它透传, 否则写回阶段无法保住。
+        var original = MediaProbe.ReadTags(videoPath, readProbe);
+        if (original is null)
+            LogWarn($"{videoPath} 未能用 ffprobe 读回原有标签(缺少 ffprobe 或文件不可读), sidecar 只含接口信息");
+        if (IsDurationShorterThanEpisode(original?.DurationSeconds, p.dur))
+        {
+            LogWarn($"跳过 P{p.index}: {videoPath} 时长不足整集 {FormatTime(p.dur)}, 更像旧版本留下的试看片段; 请先去掉 --export-metadata 重新下载");
+            return false;
+        }
+
+        var assetDir = MetadataSidecarIO.AssetDirFor(videoPath);
+        // 附属目录整体重建: 上游已撤掉的字幕不该残留在下一次写回里
+        if (Directory.Exists(assetDir)) Directory.Delete(assetDir, true);
+        Directory.CreateDirectory(assetDir);
+
+        var title = NormalizePageTitle(ResolvePageTitle(vInfo, p));
+        var episodeId = (pagesCount > 1 || (vInfo.IsBangumi && !vInfo.IsBangumiEnd)) ? p.title : "";
+        var description = string.IsNullOrEmpty(p.desc) ? vInfo.Desc : p.desc;
+
+        // 接口没给章节时回读文件里已有的, 与 BBDownTMuxer.UpdateMetadata 的回退一致;
+        // 在这里就把最终值算清楚, 写回阶段只认 sidecar 里的一个数组。
+        var chapters = await fetchPoints(p.cid, p.aid);
+        if (chapters.Count == 0) chapters = original?.Chapters ?? [];
+
+        var subtitles = await saveSubtitles(p, assetDir);
+        var coverFileName = await ExportSidecarCoverAsync(myOption, vInfo, p, assetDir, downloadCover);
+
+        MetadataSidecarIO.Write(new MetadataSidecar
+        {
+            SidecarPath = sidecarPath,
+            VideoPath = videoPath,
+            AssetDir = assetDir,
+            VideoFileName = Path.GetFileName(videoPath),
+            VideoSizeBytes = new FileInfo(videoPath).Length,
+            UpdatedAt = DateTimeOffset.Now,
+            SourceUrl = input,
+            Page = p.index,
+            DurationSeconds = original?.DurationSeconds ?? 0,
+            Title = title,
+            EpisodeTitle = episodeId,
+            Artist = p.ownerName ?? "",
+            Description = description,
+            Language = lang,
+            // 与 --metadata-only 一致用分P发布时间(首次混流用的是 vInfo.PubTime), 保证两条路径写出同一个 creation_time
+            PubTime = p.pubTime,
+            SimplyMux = myOption.SimplyMux,
+            CoverFileName = coverFileName,
+            CoverUrl = string.IsNullOrEmpty(vInfo.Pic) ? p.cover ?? "" : vInfo.Pic,
+            Subtitles = subtitles,
+            Chapters = chapters,
+            FormatTags = original?.FormatTags ?? [],
+            Streams = original?.Streams ?? []
+        });
+        Log($"已导出 P{p.index} 的外挂元数据: {Path.GetFileName(sidecarPath)}"
+            + (coverFileName.Length > 0 ? " (含封面)" : "")
+            + $" 字幕 {subtitles.Count} 条, 章节 {chapters.Count} 个");
+        return true;
+    }
+
+    /// <summary>
+    /// sidecar 的目标成片文件名优先取 bbdown.json 里 pages[].file 记下的原名(免疫 -F/-M 模板漂移),
+    /// 没有记录时退回与 --metadata-only 相同的拼名算法(按当前模板, 不带轨道占位符)。
+    /// </summary>
+    internal static string? ResolveSidecarTargetPath(MyOption myOption, VInfo vInfo, Page p, int pagesCount,
+        string savePathFormat, string apiType)
+    {
+        if (myOption.UpdateRecordedFiles != null
+            && myOption.UpdateRecordedFiles.TryGetValue(p.index, out var recorded)
+            && !string.IsNullOrWhiteSpace(recorded))
+        {
+            var dir = string.IsNullOrWhiteSpace(myOption.BbdownJsonDir)
+                ? Environment.CurrentDirectory
+                : myOption.BbdownJsonDir;
+            var recordedPath = Path.GetFullPath(Path.Combine(dir, recorded));
+            if (IsUsableArtifact(recordedPath)) return recordedPath;
+        }
+
+        var savePath = BuildMetadataRefreshPath(myOption, new ParsedResult(), savePathFormat,
+            NormalizePageTitle(ResolvePageTitle(vInfo, p)), p, pagesCount, apiType, vInfo.PubTime, null);
+        var candidate = Path.GetFullPath(savePath);
+        return IsUsableArtifact(candidate) ? candidate : null;
+    }
+
+    private static string NormalizePageTitle(string title)
+    {
+        // 与 DownloadPageAsync 里的目录名异常处理保持一致, 否则拼出的路径与实际落盘的名字不同
+        if (title.EndsWith('.')) title += "_fix";
+        if (title.StartsWith('.')) title = "_" + title;
+        return title;
+    }
+
+    private static async Task<List<SidecarSubtitle>> ExportSidecarSubtitlesAsync(MyOption myOption, Page p, string assetDir)
+    {
+        var saved = new List<SidecarSubtitle>();
+        if (myOption.SkipSubtitle) return saved;
+        try
+        {
+            var available = await SubUtil.GetSubtitlesAsync(p.aid, p.cid, p.epid, p.index, myOption.UseIntlApi);
+            var chosen = SubtitleSelection.Choose(available, myOption, Console.In, Console.Out);
+            var ordinal = 0;
+            foreach (var subtitle in chosen)
+            {
+                var extension = Path.GetExtension(subtitle.path);
+                if (extension is not (".srt" or ".ass")) extension = ".srt";
+                // 附属文件按序号命名: lan 里可能带 '/', 大小写也不稳, 序号让写读两侧的顺序天然一致
+                var fileName = $"sub-{++ordinal}{extension}";
+                await SubUtil.SaveSubtitleAsync(subtitle.url, Path.Combine(assetDir, fileName));
+                saved.Add(new SidecarSubtitle(fileName, subtitle.lan));
+            }
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"P{p.index} 字幕导出失败, sidecar 不含字幕: {ex.Message}");
+        }
+        return saved;
+    }
+
+    private static async Task<string> ExportSidecarCoverAsync(MyOption myOption, VInfo vInfo, Page p,
+        string assetDir, Func<string, string, Task> downloadCover)
+    {
+        if (myOption.SkipCover) return "";
+        var coverUrl = string.IsNullOrEmpty(vInfo.Pic) ? p.cover : vInfo.Pic;
+        if (string.IsNullOrWhiteSpace(coverUrl)) return "";
+        try
+        {
+            var extension = Path.GetExtension(coverUrl);
+            if (string.IsNullOrEmpty(extension)) extension = ".jpg";
+            var fileName = $"cover{extension}";
+            await downloadCover(coverUrl, Path.Combine(assetDir, fileName));
+            return fileName;
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"P{p.index} 封面导出失败, sidecar 不含封面: {ex.Message}");
+            return "";
+        }
+    }
+
+    /// <summary>
     /// 兼容旧版本命令行参数并给出警告
     /// </summary>
     /// <param name="myOption"></param>
@@ -464,7 +664,8 @@ internal partial class Program
         }
         // 刷新要把原文件的标签/章节读回来, 试看响应下还靠它校验完整性。缺 ffprobe 不在这里报错:
         // 普通刷新只降级成警告, 试看刷新则在 CheckPreviewMetadataRefresh 里明确拒绝。
-        if (myOption.MetadataOnly && !myOption.SkipMux
+        // --export-metadata 同样要读原文件标签(写进 sidecar), 但它不写视频, 所以不需要 ffmpeg。
+        if ((myOption.MetadataOnly || myOption.MetadataExport) && !myOption.SkipMux
             && (string.IsNullOrEmpty(MediaProbe.FFPROBE) || !File.Exists(MediaProbe.FFPROBE)))
         {
             MediaProbe.FFPROBE = FindExecutable("ffprobe") ?? "ffprobe";
@@ -511,7 +712,9 @@ internal partial class Program
             || myOption.OnlyShowInfo
             || myOption.CoverOnly
             || myOption.SubOnly
-            || myOption.DanmakuOnly);
+            || myOption.DanmakuOnly
+            // 导出只写 sidecar, 一行封装都不做, 因此不该因为 PATH 里没有 ffmpeg 就失败
+            || myOption.MetadataExport);
     }
 
     /// <summary>
@@ -543,13 +746,22 @@ internal partial class Program
         {
             LogDebug("--metadata-only 始终使用 ffmpeg 更新元数据, 不受 --use-mp4box 影响");
         }
+        if (myOption.MetadataExport)
+        {
+            LogDebug("--export-metadata 只把元数据写到视频外部的 sidecar, 不改动任何视频文件, 也不调 playurl");
+        }
+        if (myOption.MetadataApply && myOption.UseMP4box)
+        {
+            LogDebug("--apply-metadata 始终使用 ffmpeg 写回元数据, 不受 --use-mp4box 影响");
+        }
         // json-only 只更新 bbdown.json, 其余独占模式都没有执行机会, 显式忽略避免误解
         if (myOption.JsonOnly && (myOption.DanmakuOnly || myOption.MetadataOnly || myOption.SubOnly
-            || myOption.CoverOnly || myOption.VideoOnly || myOption.AudioOnly))
+            || myOption.CoverOnly || myOption.VideoOnly || myOption.AudioOnly || myOption.MetadataExport))
         {
-            LogWarn("--json-only 只更新 bbdown.json, 已忽略同时给定的 --danmaku-only/--metadata-only/--sub-only/--cover-only/--video-only/--audio-only");
+            LogWarn("--json-only 只更新 bbdown.json, 已忽略同时给定的 --danmaku-only/--metadata-only/--export-metadata/--sub-only/--cover-only/--video-only/--audio-only");
             myOption.DanmakuOnly = false;
             myOption.MetadataOnly = false;
+            myOption.MetadataExport = false;
             myOption.SubOnly = false;
             myOption.CoverOnly = false;
             myOption.VideoOnly = false;

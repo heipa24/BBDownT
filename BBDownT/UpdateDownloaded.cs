@@ -22,21 +22,32 @@ internal static class UpdateDownloaded
 
     internal static string? Validate(MyOption option)
     {
-        if (option.SubOnly) return "--sub-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only 与 --json-only";
-        if (option.CoverOnly) return "--cover-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only 与 --json-only";
+        if (option.SubOnly) return "--sub-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--apply-metadata 与 --json-only";
+        if (option.CoverOnly) return "--cover-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--apply-metadata 与 --json-only";
         if (option.VideoOnly || option.AudioOnly) return "--video-only/--audio-only 不能与 update-downloaded 同时使用: 已存在的成品文件会被直接跳过, 没有可更新的内容";
         if (option.DownloadAll) return "--download-all 与 update-downloaded 不能同时使用";
         if (option.Interactive) return "update-downloaded 逐目录自动执行, 不支持 --interactive";
         if (option.DanmakuOnly && option.MetadataOnly) return "--danmaku-only 与 --metadata-only 不能同时使用";
         if (option.JsonOnly && (option.DanmakuOnly || option.MetadataOnly))
             return "--json-only 只更新 bbdown.json, 不能与 --danmaku-only/--metadata-only 同时使用";
+        if (option.MetadataExport && option.MetadataApply)
+            return "--export-metadata 与 --apply-metadata 是同一个流程的两步, 请分开执行: 先只导出, 再只写回";
+        if ((option.MetadataExport || option.MetadataApply) && option.MetadataOnly)
+            return "--metadata-only 与 --export-metadata/--apply-metadata 不能同时使用: 后两者是它的分步替代";
+        if (option.JsonOnly && (option.MetadataExport || option.MetadataApply))
+            return "--json-only 只更新 bbdown.json, 不能与 --export-metadata/--apply-metadata 同时使用";
+        if (option.MetadataApply && option.SkipMux)
+            return "--apply-metadata 的作用就是重新封装写回, 不能与 --skip-mux 同时使用";
+        if (option.ConcurrentMux is < 1 or > 16)
+            return $"--concurrent-mux 取值范围为 1-16, 当前为 {option.ConcurrentMux}";
         return null;
     }
 
     /// <summary>
     /// 追更的独占产物刷新模式：只对已下载过的分P动手，不去取新集。
+    /// --apply-metadata 不在其中：它按 sidecar 扫描整个目录树，既不读 bbdown.json 也不走下载链路。
     /// </summary>
-    internal static bool IsArtifactOnlyUpdate(MyOption option) => option.DanmakuOnly || option.MetadataOnly;
+    internal static bool IsArtifactOnlyUpdate(MyOption option) => option.DanmakuOnly || option.MetadataOnly || option.MetadataExport;
 
     /// <summary>
     /// 传入的目录既可以是仓库根，也可以是番剧目录本身（其下有 bbdown.json），两种形态互斥。
@@ -117,7 +128,7 @@ internal static class UpdateDownloaded
                     Log($"跳过 {dir}: 只有 {metadata.Pages.Count} 个分P 且未按全集下载"
                         + (parent.DownloadDanmaku
                             ? " (加 -p ALL 可强制追更)"
-                            : " (加 -p ALL 或 -dd 可强制追更; 只刷产物请改用 --danmaku-only/--metadata-only/--json-only)"));
+                            : " (加 -p ALL 或 -dd 可强制追更; 只刷产物请改用 --danmaku-only/--metadata-only/--export-metadata/--json-only)"));
                 continue;
             }
             found.Add(metadata);
@@ -148,8 +159,29 @@ internal static class UpdateDownloaded
         // json-only 是迁移语义: 更新全部分P(含新集), 写回当初发现 bbdown.json 的目录
         if (parent.JsonOnly)
             child.BbdownJsonDir = metadata.Dir;
+        // 导出要按记录里的成品文件名定位已存在的成片: 当前 -F/-M 拼出的名字与当初不同也能找到
+        if (parent.MetadataExport)
+        {
+            child.BbdownJsonDir = metadata.Dir;
+            var files = new Dictionary<int, string>();
+            foreach (var page in metadata.Pages)
+            {
+                if (!string.IsNullOrWhiteSpace(page.File)) files[page.Page] = page.File!;
+            }
+            child.UpdateRecordedFiles = files;
+        }
         return child;
     }
+
+    /// <summary>
+    /// 追更扫描根的回落顺序：位置参数 -> --work-dir -> 当前目录。
+    /// 必须在任何一次 chdir 之前定住，见 <see cref="RunAsync"/>。
+    /// </summary>
+    internal static string ResolveScanDir(MyOption parent, string dir) => !string.IsNullOrWhiteSpace(dir)
+        ? dir
+        : string.IsNullOrWhiteSpace(parent.WorkDir)
+            ? Environment.CurrentDirectory
+            : Environment.ExpandEnvironmentVariables(parent.WorkDir);
 
     internal static async Task RunAsync(MyOption parent, string dir, Func<MyOption, Task> run, Func<int, Task>? delay = null)
     {
@@ -160,11 +192,17 @@ internal static class UpdateDownloaded
         Program.HandleConflictingOptions(parent);
 
         // 必须在任何一次 chdir 之前定住扫描根: 每个子任务都会把 CurrentDirectory 切到 ExecDir
-        var scanDir = !string.IsNullOrWhiteSpace(dir)
-            ? dir
-            : string.IsNullOrWhiteSpace(parent.WorkDir)
-                ? Environment.CurrentDirectory
-                : Environment.ExpandEnvironmentVariables(parent.WorkDir);
+        var scanDir = ResolveScanDir(parent, dir);
+
+        // --apply-metadata 按 sidecar 扫描整棵目录树: 不读 bbdown.json、不走网络、不进混流以外的下载链路,
+        // 因此不参与 ResolveTargets/Scan/BuildChild, 也不等待 --delay-per-video(没有接口要限速)。
+        if (parent.MetadataApply)
+        {
+            Log($"写回扫描根目录: {Path.GetFullPath(scanDir)}");
+            await MetadataApply.RunAsync(parent, scanDir);
+            return;
+        }
+
         var targets = ResolveTargets(scanDir);
 
         Log($"追更扫描根目录: {targets.ExecDir}");

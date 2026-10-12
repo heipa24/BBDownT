@@ -676,6 +676,14 @@ partial class Program
             return;
         }
 
+        // --export-metadata: 把元数据写到视频外部的 sidecar, 同样全程不进 playurl/下载/混流链路,
+        // 因此比 --metadata-only 逐文件整读整写快得多; 真正写回视频交给 --apply-metadata
+        if (myOption.MetadataExport)
+        {
+            await ExportMetadataSidecars(myOption, vInfo, plan.Pages, plan.SavePathFormat, input, apiType, lang);
+            return;
+        }
+
         var markers = BuildBbdownMarkers(myOption, downloadDanmaku, downloadDanmakuFormats);
 
         var runner = new PageDownloadRunner(
@@ -1424,19 +1432,37 @@ partial class Program
         {
             var code = BBDownTMuxer.UpdateMetadata(savePath, staged, desc, title, author, episodeId, coverPath, lang,
                 subtitleInfo, myOption.AudioOnly, points, pubTime, myOption.SimplyMux, original, runFfmpeg);
-            return code != 0 ? code : StagedDurationDiffers(original, staged, readProbe) ? 1 : 0;
+            return code != 0 ? code : StagedDurationDiffers(original?.DurationSeconds ?? 0, staged, readProbe) ? 1 : 0;
+        });
+    }
+
+    /// <summary>
+    /// 用 sidecar 里已经存好的入参把元数据写回视频。与 RefreshExistingMetadata 的区别只有两点:
+    /// 不再 ffprobe 原文件读标签(导出时已读回并落盘), 也不再要求调用方持有 MyOption——
+    /// 该路径要并发跑, 必须与进程工作目录和全局选项无关, 所以全部入参都来自 sidecar。
+    /// </summary>
+    internal static bool ApplyMetadataFromSidecar(MetadataSidecar sidecar,
+        Func<string[], string?>? readProbe = null, Func<IEnumerable<string>, int>? runFfmpeg = null)
+    {
+        return MediaOutput.Write(sidecar.VideoPath, staged =>
+        {
+            var code = BBDownTMuxer.UpdateMetadata(sidecar.VideoPath, staged, sidecar.Description, sidecar.Title,
+                sidecar.Artist, sidecar.EpisodeTitle, sidecar.CoverPath, sidecar.Language, sidecar.BuildSubtitles(),
+                !sidecar.HasVideoStream, sidecar.Chapters.ToList(), sidecar.PubTime, sidecar.SimplyMux,
+                sidecar.BuildPreserved(), runFfmpeg);
+            return code != 0 ? code : StagedDurationDiffers(sidecar.DurationSeconds, staged, readProbe) ? 1 : 0;
         });
     }
 
     /// <summary>
     /// 刷新只改封装不动编码, 暂存文件时长必须与原文件一致; 对不上就丢弃暂存文件保住原文件
     /// </summary>
-    private static bool StagedDurationDiffers(MediaProbe.FileTags? original, string stagedPath,
+    private static bool StagedDurationDiffers(double expectedSeconds, string stagedPath,
         Func<string[], string?>? readProbe = null)
     {
-        if (original is null || original.DurationSeconds <= 0) return false;
+        if (expectedSeconds <= 0) return false;
         var staged = MediaProbe.DurationSeconds(stagedPath, readProbe);
-        return staged is not null && Math.Abs(staged.Value - original.DurationSeconds) > 0.5;
+        return staged is not null && Math.Abs(staged.Value - expectedSeconds) > 0.5;
     }
 
     internal static bool CanUseProgressiveStream(MyOption myOption)

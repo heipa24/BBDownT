@@ -6,7 +6,7 @@
 
 - CLI：`BBDownT update-downloaded [<目录>] [根命令的全部选项]`，短名 `ud`。`<目录>` 缺省为当前目录（回落顺序：位置参数 → `--work-dir` → 当前目录）。
 - 无 HTTP 入口：扫描目录不落在 `MyOption` 上，`ServeRequestOptions` 继承不到它，服务器任务无法触发追更。
-- 独占刷新模式：`--danmaku-only`（只刷弹幕）、`--metadata-only`（只刷元数据）与 `--json-only`（只迁移 bbdown.json，见下文）。`--sub-only`/`--cover-only`/`--video-only`/`--audio-only`/`--download-all`/`--interactive` 在 `UpdateDownloaded.Validate` 里直接拒绝；`--only-show-info` 允许当干跑。
+- 独占刷新模式：`--danmaku-only`（只刷弹幕）、`--metadata-only`（只刷元数据）、`--export-metadata`（只把元数据写到视频外部，见后文）与 `--json-only`（只迁移 bbdown.json，见下文）。`--sub-only`/`--cover-only`/`--video-only`/`--audio-only`/`--download-all`/`--interactive` 在 `UpdateDownloaded.Validate` 里直接拒绝；`--only-show-info` 允许当干跑。
 
 ## bbdown.json 的两个新字段
 
@@ -76,9 +76,56 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 `ExecDir` 恒为"含 `bbdown.json` 的目录的父目录"。默认多P模板是 `<videoTitle>/[P<pageNumberWithZero>]<pageTitle>`，成品写在 `<父>/<标题>/` 下，`bbdown.json` 就在其中；只有 CWD 为父目录时 `ShouldUseMuxedOutputCache` 才命中既有成品，"跳过已下完的集"才成立。
 
-因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——追更时应保持与当初一致的模板。
+因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——追更时应保持与当初一致的模板。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
 
 逐目录串行，目录间等待 `--delay-per-video`；单项失败只计数不中断，末尾抛 `InvalidOperationException` 汇总，错误展示与根命令共用 `Program.RunWithFailureReportingAsync`。
+
+## 外挂元数据两步化（--export-metadata / --apply-metadata / --concurrent-mux）
+
+实现日期：2026-10-13。动机是 `ud --metadata-only` 太慢：它把"取元数据"和"重写视频"绑在一次执行里，每个文件都要整读一遍再写出第二份完整容器（`-c copy` 只是不重编码，搬运照旧），`-movflags faststart` 还要再重写一遍全文件，前后各加一次 ffprobe，而且全程串行、目录之间默认等 10 秒。
+
+| | `--export-metadata` (`-em`) | `--apply-metadata` (`-am`) |
+|---|---|---|
+| 网络 | view/season + 章节 + 字幕 + 封面，**不进 playurl** | 零 |
+| ffprobe | 原文件一次（结果落进 sidecar） | 只探测暂存文件（时长守卫） |
+| 写视频 | 从不 | 每文件 ffmpeg `-c copy` 重封装 |
+| 调度 | 逐目录串行，沿用 `--delay-per-video` | `(目录 × 文件)` 扁平扇出，`--concurrent-mux` 限并发 |
+
+### 参数
+
+三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdownJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
+
+校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em` 与 `-am` 互斥；两者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它按目录扫描，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写）。
+
+### sidecar 形态
+
+每个视频旁：`<视频名>.meta.json` + `<视频名>.meta/`（`cover.jpg`、`sub-N.srt|ass`）。**没有**复用 `bbdown.json`：后者是"这个目录当初怎么下的"的登记簿（目录级、读-改-写、全局锁），sidecar 是"待办工作"，而且并发时以 `(sidecar → 视频)` 为工作单元才是"一个工人、一个输入、一个输出、零共享文件"，否则 N 个工人要抢同一份目录级 JSON。读写走 `JsonNode` DOM（抄 `BbdownMetadataReader` 的"任何异常都只当没有元数据"），写经 `MediaOutput.Write` 原子落盘，`MetadataSidecarIO.Read` 把 `media.file` 与附属文件名解析成绝对路径。
+
+关键是 `original.formatTags`/`original.streams`：`BBDownTMuxer.UpdateMetadata` 用 `-map_metadata:g -1 -map_metadata:s -1` 关闭了继承，音频语言、字幕标题这些接口拿不到的标签必须透传，今天靠 `MediaProbe.ReadTags(savePath)` 现读（`Program.cs:1420`）。导出时把它读回来落盘，写回阶段才可能"零探测原文件"。章节同理：导出侧就把"接口章节优先、为空则用文件里的"算成最终值，写回只认一个数组，`preserved.Chapters` 恒为空。`media.hasVideoStream` 由流级标签推出 `audioOnly`，`media.sizeBytes` 用于陈旧判定。
+
+### 导出路径
+
+挂在 `DownloadPagesAsync` 里 `--json-only` 早退的同款位置（`Program.cs:672-677` 之后），调 `Program.ExportMetadataSidecars`。**没有**把开关塞进 `DownloadPageAsync`：那个 489 行的函数带 `goto downloadPage` 重试态，要在 ≥5 处判分支，还照付每集一次的 `ExtractTracksAsync`（playurl）——而刷新根本不需要同步长。早退位置已经有 `vInfo`、被 `RetainRecordedPages` 收窄过的 `plan.Pages`、`input`、`apiType`、`lang`，`SetUpWork` 也已跑完凭据与二进制定位，导出阶段仍是串行，不存在 chdir 竞争。
+
+每步都尽力而为、单分P失败只记日志：定位成片（优先 `UpdateRecordedFiles[page]` 拼 `BbdownJsonDir`，免疫 `-F/-M` 漂移；退回 `BuildMetadataRefreshPath`）→ `ReadTags` → 时长不足整集则跳过（`IsDurationShorterThanEpisode`，替掉会员门控的 `CheckPreviewMetadataRefresh`）→ 整体重建附属目录 → `FetchPointsAsync` → 字幕按 `sub-N` 序号命名（`lan` 里可能带 `/`，序号让写读两侧顺序天然一致）→ 封面 → 写 sidecar。`pubTime` 取 `p.pubTime`（与刷新路径一致，注意首次混流用的是 `vInfo.PubTime`，两者不同源）。
+
+因为导出不进 `HandleExistingOutput`，`Program.cs:1403-1406` 那段"刷新后删除封面/字幕"的逻辑一行都不用改——这是将产物直接下载到附属目录、而不是先下临时目录再搬的最大理由。`NeedsMuxer` 加了 `|| MetadataExport`（导出不需要 ffmpeg），`FindBinaries` 的 ffprobe 门放宽到 `(MetadataOnly || MetadataExport) && !SkipMux`（ffmpeg 门保持原样，否则导出会被无 ffmpeg 的环境卡住）。
+
+### 写回路径
+
+`MetadataApply.RunAsync` 在 `UpdateDownloaded.RunAsync` 里 `ResolveTargets` 之前分派（扫描根先抽成 `ResolveScanDir`）。它绕开 `ExecuteWorkAsync`/`SetUpWork`：那条链每次都 `CheckLogin` + view/season、写 `Config.*`、写 `HTTPUtil.UserAgent`，尤其 `Environment.CurrentDirectory = dir`（`Program.Methods.cs:576`）是进程全局的，`(目录 × 文件)` 并发必然互相踩——`UpdateDownloaded.cs` 里"必须在任何一次 chdir 之前定住扫描根"的注释就是同一条约束。因此写回全程绝对路径、不 chdir、不写 `bbdown.json`、不起 HTTP；ffmpeg/ffprobe 在扇出前解析一次，worker 内只读。
+
+配对方式是**枚举 sidecar 而不是枚举视频**：`Directory.EnumerateFiles(root, "*.meta.json", AllDirectories)` → 解析出绝对视频路径 → 按视频路径去重（两个工人动同一个文件时 ffmpeg 会锁输入）。坏 JSON、视频不存在、视频在导出后大小变了（`media.sizeBytes` 对不上）都只记录并跳过。用大小而不是修改时间做陈旧判定：拷贝、改属性、目录迁移都会刷新 mtime 而内容没变，误报太多；大小变了则一定是重下过。
+
+扇出用 `Parallel.ForEachAsync` + `MaxDegreeOfParallelism`（仓库里唯一的真并发先例是 `BBDownTDownloadUtil.MultiThreadDownloadFileAsync`），差别是**不做 fail-fast**：一个文件坏了不能停掉其余几百个，语义对齐 `PageDownloadRunner`/`UpdateDownloaded` 的"单项失败只计数"。`RunExe` 是同步 `WaitForExit`，所以每个 worker 包一层 `Task.Run`。日志按文件成块输出（`LogGate` 一把锁），`--debug` 时强制串行——`Logger` 的调试缓冲与 `Console` 颜色都是进程全局的，并行会错归属（`PageDownloadRunner` 里已记录过同一个问题）。
+
+失败语义沿用 `MediaOutput`：写失败只留暂存文件，`finally` 清掉，原文件字节级不变，sidecar 保留可直接重试。写回成功后删除该视频的 `.meta.json` 与 `.meta/`（字幕此刻已封进容器），删除范围严格限定为由视频名推导出的那两个路径，附属目录必须以 `.meta` 结尾才允许整体删除；删除失败只降级成一行提示，不影响成功计数。末尾 `Log("写回完成：成功 s，失败 f，跳过 k")`，`f > 0` 抛 `InvalidOperationException` 交给 `RunWithFailureReportingAsync`。
+
+### 已知边界
+
+- `-c copy` 重封装仍是整文件读写，`-cm` 只在磁盘跟得上时有收益；NAS/机械盘建议 1-2，README 已注明。
+- `UpdateMetadata` 里没有首次混流那套 macOS `hvc1` 标签修正（对比 `BBDownTMuxer.cs:214`），HEVC + macOS 播客应用可能显示 `hev1`。这是 `--metadata-only` 已有的缺口，本次继承不改。
+- Ctrl+C 硬退出时 `MediaOutput` 的 `finally` 跑不到，会残留 `.*.partial.*`；不被 `*.meta.json` 匹配，无害。
 
 ## 命令行基础设施改动
 

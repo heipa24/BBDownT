@@ -104,6 +104,28 @@ public class MediaOutputTests
     }
 
     [Fact]
+    public void ConcurrentWritersDoNotCollideOnStagedNames()
+    {
+        using var files = new MediaTestDirectory();
+        var destinations = Enumerable.Range(1, 8)
+            .Select(index => files.FilePath($"result{index}.mp4"))
+            .ToArray();
+
+        // --apply-metadata 会并发跑多个 ffmpeg, 每个都往自己的暂存名里写
+        Parallel.ForEach(destinations, (destination, _, index) =>
+            MediaOutput.Write(destination, staged =>
+            {
+                File.WriteAllText(staged, $"media {index}");
+                return 0;
+            }));
+
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Equal(destinations, Directory.GetFiles(files.Root).OrderBy(path => path, StringComparer.Ordinal));
+        for (var index = 0; index < destinations.Length; index++)
+            Assert.Equal($"media {index}", File.ReadAllText(destinations[index]));
+    }
+
+    [Fact]
     public void CleanupDoesNotDeleteTheFinalFileWhenInputAndDestinationCoincide()
     {
         using var files = new MediaTestDirectory();

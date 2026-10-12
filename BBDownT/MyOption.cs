@@ -31,6 +31,16 @@ internal class MyOption
     public bool SkipCover { get; set; }
     public bool MetadataOnly { get; set; }
     /// <summary>
+    /// 只把元数据导出到视频外部的 sidecar, 不重写视频、不调播放接口。
+    /// internal: 目录级重封装不该成为 HTTP 任务可设置的字段(ServeRequestOptions 继承 MyOption), 同 BbdownJsonDir。
+    /// </summary>
+    internal bool MetadataExport { get; set; }
+    /// <summary>
+    /// 把 --export-metadata 导出的 sidecar 并发写回视频, 不走网络也不探测原文件。只用于 update-downloaded。
+    /// </summary>
+    internal bool MetadataApply { get; set; }
+    internal int ConcurrentMux { get; set; } = 4;
+    /// <summary>
     /// 只更新 bbdown.json 元数据, 不调 playurl、不写任何媒体文件; 与 update-downloaded 配合可迁移旧目录。
     /// </summary>
     public bool JsonOnly { get; set; }
@@ -58,6 +68,11 @@ internal class MyOption
     /// 追更独占模式下只处理 bbdown.json 已记载的这些分P；不来自命令行，故 internal 不进 API JSON。
     /// </summary>
     internal List<int>? UpdateRecordedPages { get; set; }
+    /// <summary>
+    /// --export-metadata 用: 页号 -> bbdown.json 里 pages[].file 记的成品文件名(相对 BbdownJsonDir)。
+    /// 当前 -F/-M 模板拼出的名字可能与当初下载时不同, 直接按记录名定位才找得到已存在的成片。
+    /// </summary>
+    internal IReadOnlyDictionary<int, string>? UpdateRecordedFiles { get; set; }
     public string Language { get; set; } = "";
     public string? AudioLanguage { get; set; }
     public string UserAgent { get; set; } = "";
@@ -96,6 +111,7 @@ internal class MyOption
         copy.WorkDir = workDir;
         // 追更的单次限制不随批量复制扩散
         copy.UpdateRecordedPages = null;
+        copy.UpdateRecordedFiles = null;
         copy.BbdownJsonDir = null;
         // SetUpWork has already normalized these legacy switches on the parent.
         // Replaying them would append filename suffixes or proxy arguments again.

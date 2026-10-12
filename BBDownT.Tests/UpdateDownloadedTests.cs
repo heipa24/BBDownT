@@ -354,6 +354,109 @@ public class UpdateDownloadedTests : IDisposable
     }
 
     [Fact]
+    public void BuildChild_Export_PassesRecordedPages_FileMap_AndMetadataDirectory()
+    {
+        var child = UpdateDownloaded.BuildChild(new MyOption { MetadataExport = true }, Metadata(3, "ALL"), root);
+
+        Assert.NotNull(child.UpdateRecordedPages);
+        Assert.Equal(new[] { 1, 2, 3 }, child.UpdateRecordedPages);
+        Assert.Equal("/anime", child.BbdownJsonDir);
+        Assert.Equal("[P02]x.mp4", child.UpdateRecordedFiles![2]);
+    }
+
+    [Fact]
+    public void BuildChild_WithoutExport_LeavesTheFileMapUnset()
+    {
+        var child = UpdateDownloaded.BuildChild(new MyOption { MetadataOnly = true }, Metadata(2, "ALL"), root);
+
+        Assert.Null(child.UpdateRecordedFiles);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, true, false, true)]
+    public void IsArtifactOnlyUpdate_ExportIsIncluded(bool danmakuOnly, bool metadataOnly,
+        bool metadataExport, bool expected)
+    {
+        var option = new MyOption
+        {
+            DanmakuOnly = danmakuOnly,
+            MetadataOnly = metadataOnly,
+            MetadataExport = metadataExport
+        };
+
+        Assert.Equal(expected, UpdateDownloaded.IsArtifactOnlyUpdate(option));
+    }
+
+    [Fact]
+    public void IsArtifactOnlyUpdate_ApplyModeIsNotAnArtifactRefresh() =>
+        Assert.False(UpdateDownloaded.IsArtifactOnlyUpdate(new MyOption { MetadataApply = true }));
+
+    [Fact]
+    public void Validate_RejectsSidecarModeCombinations()
+    {
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, MetadataApply = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, MetadataOnly = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataApply = true, MetadataOnly = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, JsonOnly = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataApply = true, JsonOnly = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataApply = true, SkipMux = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, SubOnly = true }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { ConcurrentMux = 0 }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { ConcurrentMux = 20 }));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Validate_AllowsEachSidecarStepOnItsOwn(bool export, bool apply) =>
+        Assert.Null(UpdateDownloaded.Validate(new MyOption { MetadataExport = export, MetadataApply = apply }));
+
+    [Fact]
+    public async Task RunAsync_Apply_DispatchesToSidecarScan_AndNeverRunsTheDownloadPath()
+    {
+        var runs = 0;
+        var failure = await Record.ExceptionAsync(() => UpdateDownloaded.RunAsync(
+            new MyOption { MetadataApply = true }, root,
+            _ => { runs++; return Task.CompletedTask; }));
+
+        Assert.Null(failure);
+        Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public async Task RunAsync_Apply_IgnoresDelayPerVideo()
+    {
+        var waits = new List<int>();
+        CreateBangumiDir("番A", 2);
+
+        await UpdateDownloaded.RunAsync(new MyOption { MetadataApply = true, DelayPerVideo = 7 }, root,
+            _ => Task.CompletedTask,
+            milliseconds => { waits.Add(milliseconds); return Task.CompletedTask; });
+
+        Assert.Empty(waits);
+    }
+
+    [Fact]
+    public async Task RunAsync_Export_RunsSinglePageDirectory_AndCarriesTheFileMap()
+    {
+        CreateBangumiDir("单P", 1);
+        var runs = new List<MyOption>();
+
+        await UpdateDownloaded.RunAsync(new MyOption { MetadataExport = true }, root,
+            option => { runs.Add(option); return Task.CompletedTask; },
+            _ => Task.CompletedTask);
+
+        var child = Assert.Single(runs);
+        Assert.True(child.MetadataExport);
+        Assert.Equal(new[] { 1 }, child.UpdateRecordedPages);
+        Assert.Equal("[P01]x.mp4", child.UpdateRecordedFiles![1]);
+    }
+
+    [Fact]
     public async Task RunAsync_RunsEveryEligibleDirectory_AndAggregatesFailures()
     {
         CreateBangumiDir("番A", 2);

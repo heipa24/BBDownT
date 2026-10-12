@@ -14,6 +14,10 @@ partial class Program
     {
         var validationError = SpaceBatchDownload.ValidateOptions(option);
         if (validationError is not null) throw new ArgumentException(validationError);
+        // --apply-metadata 按目录扫描 sidecar 并发写回, 与"给出一个视频链接"的正常入口语义不符,
+        // 它在 UpdateDownloaded.RunAsync 里分派, 走到这里说明用户漏写了 ud。
+        if (option.MetadataApply)
+            throw new ArgumentException("--apply-metadata 只能与 update-downloaded(ud) 配合使用: 它按目录扫描 --export-metadata 导出的 sidecar, 不接受视频链接");
         // 阶段边界: 失败补打只覆盖当前视频/任务, 不带入上一个任务的调试信息
         Logger.ClearRecentDebugLines();
         var prepared = await (prepare ?? PrepareVideoAsync)(option);

@@ -79,6 +79,34 @@ public class ConfigParserTests
     }
 
     /// <summary>
+    /// 外挂元数据两个步骤加并发数都要能写进配置文件: 白名单来自 OptionAliases, 漏注册就会整条配置被判无效。
+    /// </summary>
+    [Theory]
+    [InlineData("-em", "--export-metadata")]
+    [InlineData("-am", "--apply-metadata")]
+    public async Task ConfigFile_SidecarMetadataAliases_AreRecognisedAndMerged(string alias, string longName)
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, $"{alias}\n--concurrent-mux 6\n");
+        var arguments = new List<string> { "ud", @"D:\anime", "--config-file", path };
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((_, _) => Task.CompletedTask));
+        rootCommand.TreatUnmatchedTokensAsErrors = true;
+        try
+        {
+            Assert.True(BBDownTConfigParser.HandleConfig(arguments, rootCommand, "ud"));
+
+            Assert.Contains(longName, arguments);
+            Assert.Contains("--concurrent-mux", arguments);
+            Assert.Contains("6", arguments);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     /// 二维码呈现参数是 login/logintv 的专属开关, 不进 AllOptions, 配置文件里写它们必须继续被拒,
     /// 否则用户会以为下载流程也能用这两个参数。
     /// </summary>
