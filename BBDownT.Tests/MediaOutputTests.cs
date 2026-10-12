@@ -126,6 +126,35 @@ public class MediaOutputTests
     }
 
     [Fact]
+    public void OnlyStaleStagedFilesOfThisVideoAreSwept()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.Write("result.mp4", "media");
+        var stale = files.Write(".result.0123456789abcdef0123456789abcdef.partial.mp4", "半截");
+        var otherVideo = files.Write(".other.0123456789abcdef0123456789abcdef.partial.mp4", "别的视频");
+        var notAGuid = files.Write(".result.notation.partial.mp4", "同名但不是暂存名");
+        var lookalikeExtension = files.Write(".result.0123456789abcdef0123456789abcdef.partial.mkv", "另一种容器");
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddMinutes(-5));
+
+        Assert.Equal(1, MediaOutput.SweepStaleStaged(destination));
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(otherVideo));
+        Assert.True(File.Exists(notAGuid));
+        Assert.True(File.Exists(lookalikeExtension));
+    }
+
+    [Fact]
+    public void AStagedFileWrittenMomentsAgoBelongsToALiveWriter()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.Write("result.mp4", "media");
+        var fresh = files.Write(".result.0123456789abcdef0123456789abcdef.partial.mp4", "正在写");
+
+        Assert.Equal(0, MediaOutput.SweepStaleStaged(destination));
+        Assert.True(File.Exists(fresh));
+    }
+
+    [Fact]
     public void CleanupDoesNotDeleteTheFinalFileWhenInputAndDestinationCoincide()
     {
         using var files = new MediaTestDirectory();

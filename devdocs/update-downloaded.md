@@ -127,6 +127,20 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 - `UpdateMetadata` 里没有首次混流那套 macOS `hvc1` 标签修正（对比 `BBDownTMuxer.cs:214`），HEVC + macOS 播客应用可能显示 `hev1`。这是 `--metadata-only` 已有的缺口，本次继承不改。
 - Ctrl+C 硬退出时 `MediaOutput` 的 `finally` 跑不到，会残留 `.*.partial.*`；不被 `*.meta.json` 匹配，无害。
 
+### 写回提速与可中断（--no-faststart / 已是最新跳过 / Ctrl+C 续跑）
+
+实现日期：2026-10-13。三件事各自解决 `-am` 的一类成本，都不改变"用 ffmpeg `-c copy` 重新封装"这个不可省的核心。
+
+**少写一遍（`--no-faststart`）**。`-movflags faststart` 让 ffmpeg 写完之后再为把 `moov` 挪到文件开头整体重写一次 `mdat`，于是每集等于两遍全量写入。参数按 `--simply-mux` 的四点套路接入（`CommandLineInvoker` 声明/Bind/AllOptions + `MyOption.NoFaststart`），`BBDownTMuxer.UpdateMetadata` 新增 `bool faststart = true` 并条件渲染那一行；`MuxAV`（首次混流）不动，避免改变所有新下载产物的容器布局。1 GB 实测 6.1s → 4.9s，且 `moov` 偏移从 36 变成 39416（确证第二遍没跑）。不写进 sidecar：这是写回时刻的偏好，不是元数据内容。
+
+**已经是最新就不重写（`MetadataFingerprint`）**。写回前对目标做一次 `MediaProbe.ReadTags`（只读头部），与"按 sidecar 算出的写回结果"比对，一致就跳过 ffmpeg 并清理 sidecar，计为"已是最新"。判定：期望方向是 **"期望 ⊆ 现状"**（现状多出来的键如 ffmpeg 自动补的轨道 `creation_time` 不算不符），但期望点名的每条流必须存在；流数量只在本次会主动增删流时才是约束（有封面 → `-map 0:v:0` 只留主流再加新封面；有新字幕 → 旧字幕流整体丢弃），无封面/无新字幕时 `-map 0:v?/0:a?/0:s?` 原样搬运，拿导出时的快照去要求现状只会永远误判——这一点是实测打出来的（sidecar 的附属文件在上一次成功后已随清理消失，若按导出快照约束视频流数量就再也跳不过去）。章节要求全等（写回是整体替换）。`--simply-mux` 的期望是"清空"，因此改为要求现状不含用户标签，且必须把 ffmpeg 必然补写的 `language=und` 当占位忽略，否则该模式的文件每次都会白重写一遍。时长差 > 0.5s、探测失败、解析不出 → 一律保守重写。
+
+关键在于**期望值不能另写一份规则**：`BBDownMuxMetadata`（新文件）把 `-metadata` 写入收敛成 `MetadataWrite(Stream, Key, Value)` 列表，`BuildContainerWrites`/`BuildPreservedWrites`/`BuildSubtitleWrites`/`BuildRefreshWrites` 是唯一定义处，`UpdateMetadata` 与 `MuxAV` 从中渲染参数、指纹从同一份折叠出期望值；`MetadataSidecar.BuildMuxPlan()` 再把"这次到底有没有封面可封、哪些字幕文件存在"定死一次供两边使用（`UsableSubtitles` 也在此统一）。`MetadataFingerprintTests.TheExpectedTagsAreExactlyTheArgumentsFfmpegReceives` 把实际下发的 `-metadata` 参数对与期望值逐条对齐，规则一旦漂移该测试立刻失败。`MuxAV` 的角色音频标签等仍留在原处，因为它不是刷新路径、不参与指纹。
+
+**Ctrl+C 安全中断与续跑（`InterruptGate`）**。原 `Console_CancelKeyPress` 是 `Environment.Exit(0)` 硬退出，全仓库没有协作式取消，因此 `MediaOutput` 的 `finally` 跑不到、既留孤儿暂存文件也无法续跑。做法是给写回一个"让路"闸门：`MetadataApply.RunAsync` 进入时 `Begin()` 拿到 token、`finally` 里 `End()`；`Program.Console_CancelKeyPress` 开头 `if (InterruptGate.DeferToOwner(e)) return;` —— 闸门未开（其它所有命令与模式）时行为与以前逐字相同，闸门开着时第一次按键置 `e.Cancel = true` 并取消 token，**第二次按键返回 false**，原来的 Force Exit 继续当逃生舱。`ParallelOptions.CancellationToken` 让取消后不再为新文件起 ffmpeg，`RunExe` 新增可选 `CancellationToken`：无 token 时保持原来的阻塞 `WaitForExit()`（首次混流等一字不改），有 token 时 `WaitForExit(100)` 轮询并 `Kill(entireProcessTree: true)`（抄 `DotnetCli.cs:64-125` 与 `MediaProbe.cs:152-156` 的既有范式）。Windows 上子进程共享控制台，第一次 Ctrl+C 时 ffmpeg 通常自己就收到 `CTRL_C_EVENT` 退出，显式 kill 是非控制台场景的兜底；两种情况下 ffmpeg 都只写过暂存文件，`MediaOutput` 丢弃它并保住原文件。计数分成 已写回 / 已是最新 / 剩余 / 失败，中断路径打两行提示后抛 `OperationCanceledException`，`RunWithFailureReportingAsync` 只对 `InterruptGate.WasRequested` 为真的取消打普通提示并按 **130** 退出（网络超时同样以取消异常冒上来，那些仍走原来的红色失败路径 + 退出码 1）。`RequestStop()` 是内部钩子，测试借此验证"取消后不再起新 ffmpeg、sidecar 全留、报告剩余"。
+
+**孤儿 `.partial` 清扫**。`MediaOutput` 的暂存名生成逻辑抽成 `StagedPathFor` 并新增 `SweepStaleStaged(destination)`：只在该视频所在目录、只匹配 `.{该视频名}.{32位十六进制}.partial{该扩展名}`、且只删一分钟以前写过的（正在被另一个实例使用的绝不出手）。`MetadataApply.Collect` 对每个入选目标调用它并把数量计入扫描日志。注意 `--apply-metadata` 自己正常收尾时不需要它——清理由 `MediaOutput` 的 `finally` 完成，它专门服务于硬杀/断电那一次。
+
 ## 命令行基础设施改动
 
 `System.CommandLine 2.0.0-beta4` 不允许同一 `Option` 实例挂到两个命令（`AddOption` 会设置 `Parent`），因此根命令的 60+ 个选项改由 `foreach (var o in AllOptions) rootCommand.AddGlobalOption(o)` 注册。global option 递归作用于子命令，子命令于是复用同一批实例，`MyOptionBinder.Bind(ParseResult, url)` 抽出来供两条入口共用（追更没有 url，传 `""`）。

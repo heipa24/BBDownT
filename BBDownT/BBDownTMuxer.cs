@@ -23,7 +23,8 @@ static partial class BBDownTMuxer
     // --debug 下放宽到 verbose 以便看完整过程
     private static string[] FfmpegLogArgs() => ["-v", Config.DEBUG_LOG ? "verbose" : "error"];
 
-    private static int RunExe(string app, IEnumerable<string> args, bool customBin = false)
+    private static int RunExe(string app, IEnumerable<string> args, bool customBin = false,
+        System.Threading.CancellationToken cancel = default)
     {
         int code = 0;
         Process p = new();
@@ -42,7 +43,23 @@ static partial class BBDownTMuxer
         p.StartInfo.StandardErrorEncoding = Encoding.UTF8;
         p.Start();
         p.BeginErrorReadLine();
-        p.WaitForExit();
+        // 没有取消源时保持原来的阻塞等待: 首次混流等路径的行为一字不改
+        if (!cancel.CanBeCanceled)
+        {
+            p.WaitForExit();
+        }
+        else
+        {
+            // Ctrl+C 时杀掉整个进程树: ffmpeg 收到控制台信号通常自己就退了, 这里是非控制台场景的兜底。
+            // 半截的暂存文件由 MediaOutput 的 finally 丢弃, 原文件从未被动过。
+            while (!p.WaitForExit(100))
+            {
+                if (!cancel.IsCancellationRequested) continue;
+                try { p.Kill(entireProcessTree: true); } catch { }
+                p.WaitForExit();
+                break;
+            }
+        }
         code = p.ExitCode;
         p.Close();
         p.Dispose();
@@ -219,20 +236,14 @@ static partial class BBDownTMuxer
     }
 
     /// <summary>
-    /// 构造容器级文本标签参数, 供首次混流与已存在文件的元数据刷新共用
+    /// 构造容器级文本标签参数, 供首次混流与已存在文件的元数据刷新共用。
+    /// 规则本身在 <see cref="BuildContainerWrites"/>, 与指纹比对同源。
     /// </summary>
     private static List<string> BuildContainerMetadataArgs(string desc, string title, string author, string episodeId, string lang, long pubTime, bool simplyMux)
     {
         // 复制章节标题的同时, 继续禁用输入的全局与流级元数据继承
         List<string> args = ["-map_metadata:g", "-1", "-map_metadata:s", "-1"];
-        if (simplyMux) return args;
-        args.AddRange(["-metadata", $"title={(episodeId == "" ? title : episodeId)}"]);
-        args.AddRange(["-metadata", $"comment={desc}"]);
-        if (lang != "") args.AddRange(["-metadata:s:a:0", $"language={lang}"]);
-        args.AddRange(["-metadata", $"description={desc}"]);
-        if (!string.IsNullOrEmpty(author)) args.AddRange(["-metadata", $"artist={author}"]);
-        if (episodeId != "") args.AddRange(["-metadata", $"album={title}"]);
-        if (pubTime != 0) args.AddRange(["-metadata", $"creation_time={DateTimeOffset.FromUnixTimeSeconds(pubTime).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ")}"]);
+        args.AddRange(BBDownMuxMetadata.Render(BBDownMuxMetadata.BuildContainerWrites(desc, title, author, episodeId, lang, pubTime, simplyMux)));
         return args;
     }
 
@@ -242,40 +253,8 @@ static partial class BBDownTMuxer
     /// 参数排在最新解析出的标签之前, 同键由后者胜出。
     /// </summary>
     private static List<string> BuildPreservedMetadataArgs(MediaProbe.FileTags? preserved, bool hasPic,
-        bool audioOnly, int newSubtitleCount, bool simplyMux)
-    {
-        var args = new List<string>();
-        // --simply-mux 本来就不写描述/作者这类标签, 透传也保持关闭
-        if (preserved is null || simplyMux) return args;
-
-        foreach (var tag in preserved.FormatTags)
-            args.AddRange(["-metadata", $"{tag.Key}={tag.Value}"]);
-
-        foreach (var stream in preserved.Streams)
-        {
-            // 输出流序号与输入的对应关系由上面的 -map 决定, 这里必须跟着同一套规则
-            string? selector = stream.CodecType switch
-            {
-                // 纯音频换封面时不映射任何输入视频流
-                "video" when audioOnly && hasPic => null,
-                // 换封面只留主视频流, 旧封面流连同它的标签一起丢
-                "video" when hasPic && stream.IndexInType > 0 => null,
-                "video" => "v",
-                "audio" => "a",
-                // 有新字幕时旧字幕流不再映射, 其标签也不该套到新字幕头上
-                "subtitle" when newSubtitleCount == 0 => "s",
-                _ => null,
-            };
-            if (selector is null) continue;
-            foreach (var tag in stream.Tags)
-            {
-                // mp4 把字幕轨的标题读成 name, 但只认 title 这个写入键
-                var key = tag.Key.Equals("name", StringComparison.OrdinalIgnoreCase) ? "title" : tag.Key;
-                args.AddRange([$"-metadata:s:{selector}:{stream.IndexInType}", $"{key}={tag.Value}"]);
-            }
-        }
-        return args;
-    }
+        bool audioOnly, int newSubtitleCount, bool simplyMux) =>
+        BBDownMuxMetadata.Render(BBDownMuxMetadata.BuildPreservedWrites(preserved, hasPic, audioOnly, newSubtitleCount, simplyMux));
 
     /// <summary>
     /// 以已存在的输出文件为唯一媒体输入, 用 -c copy 重新封装并写回最新元数据;
@@ -283,12 +262,15 @@ static partial class BBDownTMuxer
     /// </summary>
     /// <param name="inputPath">已存在的输出文件</param>
     /// <param name="stagedPath">暂存输出文件, 成功后由调用方原子替换</param>
+    /// <param name="faststart">false 时不做 moov 前置, 省掉一整轮全文件重写(代价是流式首包变慢)</param>
+    /// <param name="cancel">Ctrl+C 中断: 正在跑的 ffmpeg 会被杀掉, 暂存文件由调用方丢弃</param>
     public static int UpdateMetadata(string inputPath, string stagedPath, string desc = "", string title = "", string author = "",
         string episodeId = "", string pic = "", string lang = "", List<Subtitle>? subs = null, bool audioOnly = false,
         List<ViewPoint>? points = null, long pubTime = 0, bool simplyMux = false, MediaProbe.FileTags? preserved = null,
-        Func<IEnumerable<string>, int>? runFfmpeg = null)
+        Func<IEnumerable<string>, int>? runFfmpeg = null, bool faststart = true,
+        System.Threading.CancellationToken cancel = default)
     {
-        var usableSubs = subs?.Where(s => File.Exists(s.path) && File.ReadAllText(s.path) != "").ToList() ?? [];
+        var usableSubs = BBDownMuxMetadata.UsableSubtitles(subs);
         var hasPic = !string.IsNullOrEmpty(pic) && File.Exists(pic);
         byte inputCount = 1;                        // 0 号输入固定是已存在的媒体文件
         List<string> inputArgs = ["-i", inputPath]; // 输入选项组: 只允许 -i
@@ -341,11 +323,10 @@ static partial class BBDownTMuxer
                 metaArgs.AddRange([$"-disposition:v:{(audioOnly ? "0" : "1")}", "attached_pic"]);
             }
 
+            // 字幕轨: 先按输入序号映射, 标签与指纹比对共用一份规则(见 BBDownTMuxer.Metadata.cs)
             for (int i = 0; i < usableSubs.Count; i++)
-            {
                 mapArgs.AddRange(["-map", subIndices[i].ToString()]);
-                metaArgs.AddRange([$"-metadata:s:s:{i}", $"title={GetSubtitleCode(usableSubs[i].lan).Item2}", $"-metadata:s:s:{i}", $"language={GetSubtitleCode(usableSubs[i].lan).Item1}"]);
-            }
+            metaArgs.AddRange(BBDownMuxMetadata.Render(BBDownMuxMetadata.BuildSubtitleWrites(usableSubs)));
 
             if (chaptersIndex is not null) mapArgs.AddRange(["-map_chapters", chaptersIndex.Value.ToString()]);
 
@@ -358,9 +339,12 @@ static partial class BBDownTMuxer
             args.AddRange(BuildContainerMetadataArgs(desc, title, author, episodeId, lang, pubTime, simplyMux));
             args.AddRange(["-c:v", "copy", "-c:a", "copy"]);
             args.AddRange(["-c:s", usableSubs.Count == 0 ? "copy" : "mov_text"]);
-            args.AddRange(["-movflags", "faststart", "-strict", "unofficial", "-strict", "-2", "-f", "mp4", "--", stagedPath]);
+            if (faststart) args.AddRange(["-movflags", "faststart"]);
+            args.AddRange(["-strict", "unofficial", "-strict", "-2", "-f", "mp4", "--", stagedPath]);
             LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
-            return runFfmpeg is null ? RunExe(FFMPEG, args, FFMPEG != "ffmpeg") : runFfmpeg(args);
+            return runFfmpeg is null
+                ? RunExe(FFMPEG, args, FFMPEG != "ffmpeg", cancel)
+                : runFfmpeg(args);
         }
         finally
         {

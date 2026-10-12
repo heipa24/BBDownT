@@ -34,11 +34,12 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> SubOnly = new(["--sub-only"], "仅下载字幕");
     private static readonly Option<bool> Debug = new(["--debug"], "输出调试日志");
     private static readonly Option<bool> SkipMux = new(["--skip-mux"], "跳过混流步骤");
+    private static readonly Option<bool> NoFaststart = new(["--no-faststart"], "重新封装时不把 moov 前置(仅影响 --metadata-only 与 --apply-metadata): 省掉把整个文件重写一遍的开销, 大目录写回快近一倍; 代价是 HTTP 渐进式直连播放时首包变慢, 本地播放与 Emby/Jellyfin/Plex 读本地文件无影响");
     private static readonly Option<bool> SkipSubtitle = new(["--skip-subtitle"], "跳过字幕下载");
     private static readonly Option<bool> SkipCover = new(["--skip-cover"], "跳过封面下载");
     private static readonly Option<bool> MetadataOnly = new(["--metadata-only"], "输出文件已存在时仅更新其元数据(标题/描述/封面/章节/字幕)，不重新下载或重编码音视频流；会保留原文件已有的音频语言/字幕标题等标签，接口只返回试看片段时先校验原文件为完整正片再刷新(需要 ffprobe)");
     private static readonly Option<bool> MetadataExport = new(["--export-metadata", "-em"], "已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不调播放接口, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe)");
-    private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "不调网络、不探测原文件, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 写回成功的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留; 只与 update-downloaded 配合使用");
+    private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用");
     private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "--apply-metadata 时同时运行的 ffmpeg 数量, 默认4, 取值1-16; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
     private static readonly Option<bool> JsonOnly = new(["--json-only"], "仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
     private static readonly Option<bool> ForceHttp = new(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS(默认开启)");
@@ -153,6 +154,7 @@ internal static class CommandLineInvoker
             if (parseResult.HasOption(SubOnly)) option.SubOnly = parseResult.GetValueForOption(SubOnly)!;
             if (parseResult.HasOption(Debug)) option.Debug = parseResult.GetValueForOption(Debug)!;
             if (parseResult.HasOption(SkipMux)) option.SkipMux = parseResult.GetValueForOption(SkipMux)!;
+            if (parseResult.HasOption(NoFaststart)) option.NoFaststart = parseResult.GetValueForOption(NoFaststart)!;
             if (parseResult.HasOption(SkipSubtitle)) option.SkipSubtitle = parseResult.GetValueForOption(SkipSubtitle)!;
             if (parseResult.HasOption(SkipCover)) option.SkipCover = parseResult.GetValueForOption(SkipCover)!;
             if (parseResult.HasOption(MetadataOnly)) option.MetadataOnly = parseResult.GetValueForOption(MetadataOnly)!;
@@ -235,6 +237,7 @@ internal static class CommandLineInvoker
         CoverOnly,
         Debug,
         SkipMux,
+        NoFaststart,
         SkipSubtitle,
         SkipCover,
         MetadataOnly,

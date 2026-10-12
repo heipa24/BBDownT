@@ -138,6 +138,16 @@ public class CommandLineInvokerTests
         Assert.Equal(6, boundOption.ConcurrentMux);
     }
 
+    [Fact]
+    public async Task NoFaststartOption_IsRegisteredBoundAndOffByDefault()
+    {
+        var defaults = await BindAsync([]);
+        var explicitValue = await BindAsync(["--no-faststart"]);
+
+        Assert.False(defaults.NoFaststart);
+        Assert.True(explicitValue.NoFaststart);
+    }
+
     private static async Task<MyOption> BindAsync(string[] args)
     {
         MyOption? boundOption = null;

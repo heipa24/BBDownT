@@ -37,7 +37,8 @@ internal sealed class MediaTestDirectory : IDisposable
 
     public void Dispose()
     {
-        foreach (var file in files) File.Delete(file);
+        // 被测代码可能已经把文件删掉(例如清扫暂存文件), 这里只管还剩的
+        foreach (var file in files) if (File.Exists(file)) File.Delete(file);
         for (var i = directories.Count - 1; i >= 0; i--)
             if (Directory.Exists(directories[i])) Directory.Delete(directories[i]);
     }

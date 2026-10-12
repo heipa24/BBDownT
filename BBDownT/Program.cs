@@ -51,6 +51,8 @@ partial class Program
 
     private static void Console_CancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
+        // --apply-metadata 这类能安全收尾的任务自己接管第一次 Ctrl+C; 第二次仍走下面的硬退。
+        if (InterruptGate.DeferToOwner(e)) return;
         LogWarn("Force Exit...");
         try
         {
@@ -1431,25 +1433,29 @@ partial class Program
         return MediaOutput.Write(savePath, staged =>
         {
             var code = BBDownTMuxer.UpdateMetadata(savePath, staged, desc, title, author, episodeId, coverPath, lang,
-                subtitleInfo, myOption.AudioOnly, points, pubTime, myOption.SimplyMux, original, runFfmpeg);
+                subtitleInfo, myOption.AudioOnly, points, pubTime, myOption.SimplyMux, original, runFfmpeg,
+                faststart: !myOption.NoFaststart);
             return code != 0 ? code : StagedDurationDiffers(original?.DurationSeconds ?? 0, staged, readProbe) ? 1 : 0;
         });
     }
 
     /// <summary>
     /// 用 sidecar 里已经存好的入参把元数据写回视频。与 RefreshExistingMetadata 的区别只有两点:
-    /// 不再 ffprobe 原文件读标签(导出时已读回并落盘), 也不再要求调用方持有 MyOption——
+    /// 不再为了取原文件标签而 ffprobe(导出时已读回并落盘), 也不再要求调用方持有 MyOption——
     /// 该路径要并发跑, 必须与进程工作目录和全局选项无关, 所以全部入参都来自 sidecar。
+    /// 时长/标签的入参统一由 <see cref="MetadataSidecar.BuildMuxPlan"/> 给出, 指纹比对用同一份。
     /// </summary>
-    internal static bool ApplyMetadataFromSidecar(MetadataSidecar sidecar,
-        Func<string[], string?>? readProbe = null, Func<IEnumerable<string>, int>? runFfmpeg = null)
+    internal static bool ApplyMetadataFromSidecar(MetadataSidecar sidecar, bool faststart = true,
+        CancellationToken cancel = default, Func<string[], string?>? readProbe = null,
+        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg = null)
     {
+        var plan = sidecar.BuildMuxPlan();
         return MediaOutput.Write(sidecar.VideoPath, staged =>
         {
-            var code = BBDownTMuxer.UpdateMetadata(sidecar.VideoPath, staged, sidecar.Description, sidecar.Title,
-                sidecar.Artist, sidecar.EpisodeTitle, sidecar.CoverPath, sidecar.Language, sidecar.BuildSubtitles(),
-                !sidecar.HasVideoStream, sidecar.Chapters.ToList(), sidecar.PubTime, sidecar.SimplyMux,
-                sidecar.BuildPreserved(), runFfmpeg);
+            var code = BBDownTMuxer.UpdateMetadata(sidecar.VideoPath, staged, plan.Desc, plan.Title, plan.Author,
+                plan.EpisodeId, plan.CoverPath, plan.Lang, plan.Subtitles.ToList(), plan.AudioOnly,
+                plan.Chapters.ToList(), plan.PubTime, plan.SimplyMux, plan.Preserved,
+                runFfmpeg is null ? null : args => runFfmpeg(args, cancel), faststart, cancel);
             return code != 0 ? code : StagedDurationDiffers(sidecar.DurationSeconds, staged, readProbe) ? 1 : 0;
         });
     }
@@ -1482,6 +1488,13 @@ partial class Program
         try
         {
             await work();
+        }
+        catch (OperationCanceledException) when (InterruptGate.WasRequested)
+        {
+            // Ctrl+C 收尾: 不是故障, 不刷红, 退出码沿用 shell 的 128+SIGINT 约定。
+            // 只认闸门真正被按过的取消: 网络超时也常以 OperationCanceledException 冒上来, 那些仍走红色失败路径。
+            LogWarn("已按 Ctrl+C 中断，未完成的部分见上面的汇总。");
+            Environment.Exit(130);
         }
         catch (Exception e)
         {

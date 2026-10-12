@@ -16,8 +16,10 @@ namespace BBDownT;
 internal sealed record SidecarSubtitle(string FileName, string Lan);
 
 /// <summary>
-/// 一个视频的外挂元数据(sidecar)。写回阶段的全部入参都在这里, 因此 --apply-metadata
-/// 既不需要调接口, 也不需要 ffprobe 读原文件——原文件的逐流标签在导出时就已经读回并落盘。
+/// 一个视频的外挂元数据(sidecar)。写回所需的全部入参都在这里, 因此 --apply-metadata 不调任何接口,
+/// 也不必像 --metadata-only 那样先读回原文件标签——那些标签在导出时就已落盘。
+/// 写回阶段仍会对目标做一次只读头部的 ffprobe: 那是 <see cref="MetadataFingerprint"/> 在用,
+/// 为的是"已经是对的就不必重写", 省下的远多于花掉的。
 /// 路径一律绝对, 由 sidecar 所在目录推出, 所以写回阶段与进程工作目录无关, 可以并发。
 /// </summary>
 internal sealed record MetadataSidecar
@@ -71,6 +73,22 @@ internal sealed record MetadataSidecar
     /// </summary>
     internal MediaProbe.FileTags BuildPreserved() => new(
         DurationSeconds, FormatTags.ToList(), Streams.ToList(), []);
+
+    /// <summary>
+    /// 写回一次封装所需的全部入参。<see cref="Program.ApplyMetadataFromSidecar"/> 与实际封装、
+    /// <see cref="MetadataFingerprint"/> 的期望值都从这份计划来, 因此"以为已一致"和"真正写什么"不可能脱钩。
+    /// 封面/字幕是否可用在此刻按磁盘现状判定, 和 BBDownTMuxer.UpdateMetadata 看到的是同一份文件状态。
+    /// </summary>
+    internal MuxPlan BuildMuxPlan()
+    {
+        var coverPath = CoverPath;
+        var hasCover = coverPath.Length > 0 && File.Exists(coverPath);
+        return new MuxPlan(
+            Description, Title, Artist, EpisodeTitle, Language, PubTime, SimplyMux,
+            // 文件里没有视频流时按纯音频处理: -map 0:v 与 attached_pic 的编号分支才不同
+            !HasVideoStream, hasCover, hasCover ? coverPath : "",
+            BBDownMuxMetadata.UsableSubtitles(BuildSubtitles()), Chapters, BuildPreserved());
+    }
 }
 
 /// <summary>

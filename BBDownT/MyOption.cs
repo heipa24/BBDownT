@@ -27,6 +27,8 @@ internal class MyOption
     public bool SubOnly { get; set; }
     public bool Debug { get; set; }
     public bool SkipMux { get; set; }
+    /// <summary>重新封装时不把 moov 前置, 省掉一整轮全文件重写。与 SimplyMux 一样属于写布局偏好, 不是元数据内容。</summary>
+    public bool NoFaststart { get; set; }
     public bool SkipSubtitle { get; set; }
     public bool SkipCover { get; set; }
     public bool MetadataOnly { get; set; }

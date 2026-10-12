@@ -57,26 +57,40 @@ public class MetadataApplyTests : IDisposable
 
     private static string StagedPath(IEnumerable<string> args) => args.ToArray()[^1];
 
-    /// <summary>ffprobe 桩: 时长恒定, 因此不会触发暂存文件的时长漂移守卫。</summary>
-    private static Func<string[], string?> ProbeStagedOnly() =>
+    /// <summary>
+    /// ffprobe 桩: 只报时长, 不带任何标签。指纹据此判定"现状与期望不一致", 于是每个文件都会真写回,
+    /// 而写回参数里的透传标签只可能来自 sidecar——正好证明写回不再依赖读原文件。
+    /// </summary>
+    private static Func<string[], string?> ProbeDurationOnly() =>
         args => "{\"format\":{\"duration\":\"1419\"}}";
 
+    /// <summary>现状读起来"已经是期望结果"的 ffprobe 输出，用于测试跳过写回。</summary>
+    private const string AlreadyAppliedJson = """
+        {"format":{"duration":"1419","tags":{
+          "synopsis":"旧简介","title":"P1 第一集","comment":"简介全文","description":"简介全文",
+          "artist":"UP名","album":"番剧标题","creation_time":"__CREATION__"}},
+         "streams":[
+          {"index":0,"codec_type":"video","tags":{"codec_name":"h264"}},
+          {"index":1,"codec_type":"audio","tags":{"language":"chi"}}],
+         "chapters":[{"start_time":"0","end_time":"1419","tags":{"title":"正片"}}]}
+        """;
+
+    private static Func<string[], string?> ProbeAlreadyApplied(string creationTime) =>
+        args => AlreadyAppliedJson.Replace("__CREATION__", creationTime);
+
     [Fact]
-    public async Task ApplyWritesTheExportedTagsWithoutProbingTheOriginalFile()
+    public async Task ApplyTakesEveryTagFromTheSidecarInsteadOfReReadingTheOriginal()
     {
         var sidecar = WriteSidecar("P01.mp4");
         var probed = new List<string>();
         var commands = new List<string[]>();
 
         await MetadataApply.RunAsync(new MyOption(), root,
-            args => { commands.Add(args.ToArray()); File.WriteAllText(StagedPath(args), "muxed"); return 0; },
-            args => { probed.Add(args[^1]); return ProbeStagedOnly()(args); },
+            (args, _) => { commands.Add(args.ToArray()); File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            args => { probed.Add(args[^1]); return ProbeDurationOnly()(args); },
             _ => "ffmpeg");
 
         Assert.Equal("muxed", File.ReadAllText(sidecar.VideoPath));
-        // 原文件的标签在导出时已落盘, 写回阶段只允许探测暂存文件
-        Assert.NotEmpty(probed);
-        Assert.All(probed, path => Assert.Contains(".partial", path));
         var args = Assert.Single(commands);
         Assert.Contains("-i", args);
         Assert.Contains(args, arg => arg == sidecar.VideoPath);
@@ -84,9 +98,97 @@ public class MetadataApplyTests : IDisposable
         Assert.Contains("description=简介全文", args);
         Assert.Contains("comment=简介全文", args);
         Assert.Contains("artist=UP名", args);
+        // 探测桩没返回任何标签, 这句还能通过 => 透传标签来自 sidecar 而不是现读
         Assert.Contains("synopsis=旧简介", args);
         Assert.Contains("language=chi", args);
         Assert.Contains("-map_chapters", args);
+        // 现状探测(指纹) + 暂存校验各一次
+        Assert.Contains(sidecar.VideoPath, probed);
+        Assert.Contains(probed, path => path.Contains(".partial"));
+    }
+
+    [Fact]
+    public async Task AFileThatAlreadyCarriesTheMetadataIsNotRewritten_AndLosesItsSidecar()
+    {
+        var sidecar = WriteSidecar("P01.mp4", "untouched bytes");
+        var creation = DateTimeOffset.FromUnixTimeSeconds(1638338400).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ");
+        var calls = 0;
+
+        await MetadataApply.RunAsync(new MyOption(), root,
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeAlreadyApplied(creation), _ => "ffmpeg");
+
+        Assert.Equal(0, calls);
+        Assert.Equal("untouched bytes", File.ReadAllText(sidecar.VideoPath));
+        Assert.False(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task ASingleDifferentTagStillForcesTheRewrite()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        var creation = DateTimeOffset.FromUnixTimeSeconds(1638338400).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ");
+        var calls = 0;
+
+        await MetadataApply.RunAsync(new MyOption(), root,
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            args => ProbeAlreadyApplied(creation)(args)?.Replace("P1 第一集", "旧的标题"),
+            _ => "ffmpeg");
+
+        Assert.Equal(1, calls);
+        Assert.False(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task ACtrlCAfterTheFirstFileStopsTheRest_AndKeepsTheirSidecars()
+    {
+        var first = WriteSidecar("P01.mp4");
+        var second = WriteSidecar("P02.mp4");
+        var started = 0;
+        var stoppedOnce = 0;
+
+        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() => MetadataApply.RunAsync(
+            new MyOption { ConcurrentMux = 1 }, root,
+            (args, _) =>
+            {
+                Interlocked.Increment(ref started);
+                // 第一个文件写到一半时按下 Ctrl+C: 第二个不该再起 ffmpeg
+                if (Interlocked.CompareExchange(ref stoppedOnce, 1, 0) == 0) InterruptGate.RequestStop();
+                File.WriteAllText(StagedPath(args), "muxed");
+                return 0;
+            },
+            ProbeDurationOnly(), _ => "ffmpeg"));
+
+        Assert.Equal(1, started);
+        Assert.Contains("剩余 1", failure.Message);
+        Assert.Equal("muxed", File.ReadAllText(first.VideoPath));
+        Assert.Equal("original media", File.ReadAllText(second.VideoPath));
+        Assert.False(File.Exists(first.SidecarPath));
+        Assert.True(File.Exists(second.SidecarPath));
+        Assert.Empty(Directory.GetFiles(root, "*.partial*"));
+    }
+
+    [Fact]
+    public async Task NoFaststartDropsTheMoovRelocationArgs()
+    {
+        var captured = new List<string[]>();
+        void Record(IEnumerable<string> args)
+        {
+            captured.Add(args.ToArray());
+            File.WriteAllText(StagedPath(args), "muxed");
+        }
+
+        WriteSidecar("P01.mp4");
+        await MetadataApply.RunAsync(new MyOption(), root,
+            (args, _) => { Record(args); return 0; }, ProbeDurationOnly(), _ => "ffmpeg");
+
+        WriteSidecar("P02.mp4");
+        await MetadataApply.RunAsync(new MyOption { NoFaststart = true }, root,
+            (args, _) => { Record(args); return 0; }, ProbeDurationOnly(), _ => "ffmpeg");
+
+        Assert.Equal(2, captured.Count);
+        Assert.Contains("-movflags", captured[0]);
+        Assert.DoesNotContain("-movflags", captured[1]);
     }
 
     [Fact]
@@ -97,7 +199,7 @@ public class MetadataApplyTests : IDisposable
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => MetadataApply.RunAsync(
             new MyOption(), root,
-            args =>
+            (args, _) =>
             {
                 var staged = StagedPath(args);
                 // 暂存名形如 .<视频名>.<guid>.partial.<扩展名>, 按前缀判定, 不受临时目录名影响
@@ -105,7 +207,7 @@ public class MetadataApplyTests : IDisposable
                 File.WriteAllText(staged, "rewritten");
                 return 0;
             },
-            ProbeStagedOnly(), _ => "ffmpeg"));
+            ProbeDurationOnly(), _ => "ffmpeg"));
 
         Assert.Contains("其中 1/2 个文件失败", failure.Message);
         Assert.Equal("bad bytes", File.ReadAllText(bad.VideoPath));
@@ -130,13 +232,13 @@ public class MetadataApplyTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => MetadataApply.RunAsync(
             new MyOption(), root,
-            args =>
+            (args, _) =>
             {
                 if (StagedPath(args).Contains("no")) return 1;
                 File.WriteAllText(StagedPath(args), "muxed");
                 return 0;
             },
-            ProbeStagedOnly(), _ => "ffmpeg"));
+            ProbeDurationOnly(), _ => "ffmpeg"));
 
         Assert.False(File.Exists(ok.SidecarPath));
         Assert.False(Directory.Exists(ok.AssetDir));
@@ -152,7 +254,7 @@ public class MetadataApplyTests : IDisposable
         var maxInFlight = 0;
 
         await MetadataApply.RunAsync(new MyOption { ConcurrentMux = 4 }, root,
-            args =>
+            (args, _) =>
             {
                 var current = Interlocked.Increment(ref inFlight);
                 InterlockedMax(ref maxInFlight, current);
@@ -161,7 +263,7 @@ public class MetadataApplyTests : IDisposable
                 File.WriteAllText(StagedPath(args), "muxed");
                 return 0;
             },
-            ProbeStagedOnly(), _ => "ffmpeg");
+            ProbeDurationOnly(), _ => "ffmpeg");
 
         Assert.InRange(maxInFlight, 2, 4);
         Assert.Equal(8, Directory.GetFiles(root, "*.mp4").Length);
@@ -177,7 +279,7 @@ public class MetadataApplyTests : IDisposable
         try
         {
             await MetadataApply.RunAsync(new MyOption { Debug = true, ConcurrentMux = 4 }, root,
-                args =>
+                (args, _) =>
                 {
                     var current = Interlocked.Increment(ref inFlight);
                     InterlockedMax(ref maxInFlight, current);
@@ -186,7 +288,7 @@ public class MetadataApplyTests : IDisposable
                     File.WriteAllText(StagedPath(args), "muxed");
                     return 0;
                 },
-                ProbeStagedOnly(), _ => "ffmpeg");
+                ProbeDurationOnly(), _ => "ffmpeg");
         }
         finally
         {
@@ -204,8 +306,8 @@ public class MetadataApplyTests : IDisposable
         File.WriteAllText(sidecar.VideoPath, "重新下载过的完整内容");
 
         await MetadataApply.RunAsync(new MyOption(), root,
-            args => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
-            ProbeStagedOnly(), _ => "ffmpeg");
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeDurationOnly(), _ => "ffmpeg");
 
         Assert.Equal(0, calls);
         Assert.Equal("重新下载过的完整内容", File.ReadAllText(sidecar.VideoPath));
@@ -221,13 +323,13 @@ public class MetadataApplyTests : IDisposable
         var touched = new ConcurrentBag<string>();
 
         await MetadataApply.RunAsync(new MyOption(), root,
-            args =>
+            (args, _) =>
             {
                 touched.Add(StagedPath(args));
                 File.WriteAllText(StagedPath(args), "muxed");
                 return 0;
             },
-            ProbeStagedOnly(), _ => "ffmpeg");
+            ProbeDurationOnly(), _ => "ffmpeg");
 
         Assert.True(File.Exists(sidecar.SidecarPath));
         Assert.Single(touched);
@@ -242,8 +344,8 @@ public class MetadataApplyTests : IDisposable
         var calls = 0;
 
         await MetadataApply.RunAsync(new MyOption(), root,
-            args => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
-            ProbeStagedOnly(), _ => "ffmpeg");
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeDurationOnly(), _ => "ffmpeg");
 
         Assert.Equal(1, calls);
     }
@@ -254,10 +356,35 @@ public class MetadataApplyTests : IDisposable
         var sidecar = WriteSidecar("P01.mp4");
 
         await MetadataApply.RunAsync(new MyOption { OnlyShowInfo = true }, root,
-            args => throw new InvalidOperationException("干跑不该调用 ffmpeg"),
-            ProbeStagedOnly(), _ => "ffmpeg");
+            (args, _) => throw new InvalidOperationException("干跑不该调用 ffmpeg"),
+            ProbeDurationOnly(), _ => "ffmpeg");
 
         Assert.Equal("original media", File.ReadAllText(sidecar.VideoPath));
+        Assert.True(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task OnlyShowInfoAlsoReportsTheFilesThatNeedNothing()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        var creation = DateTimeOffset.FromUnixTimeSeconds(1638338400).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ");
+        var output = new StringWriter();
+        var original = Console.Out;
+
+        try
+        {
+            Console.SetOut(output);
+            await MetadataApply.RunAsync(new MyOption { OnlyShowInfo = true }, root,
+                (args, _) => throw new InvalidOperationException("干跑不该调用 ffmpeg"),
+                ProbeAlreadyApplied(creation), _ => "ffmpeg");
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        Assert.Contains("已是最新", output.ToString());
+        Assert.Contains("需要写回 0", output.ToString());
         Assert.True(File.Exists(sidecar.SidecarPath));
     }
 
