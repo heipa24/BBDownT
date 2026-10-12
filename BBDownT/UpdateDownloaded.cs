@@ -64,11 +64,25 @@ internal static class UpdateDownloaded
     }
 
     /// <summary>
-    /// 分P数大于1 是按全集下载的旧证据（旧版 bbdown.json 没有 selectPage 字段），新的用 selectPage=ALL 标记。
-    /// 显式 -p ALL 时用户已经表明"所有目录都要"，该筛选整体作废。
+    /// 目录入选条件。刷新/迁移模式的作用范围本来就是 bbdown.json 记过的内容, 单分P目录一样要处理;
+    /// 只有补新集的常规追更需要"当初按全集下载"的证据(旧版文件没有 selectPage, 分P数大于1 就是全集证据)。
     /// </summary>
-    internal static bool IsEligibleDirectory(BbdownMetadata metadata, bool ignoreEligibility) =>
-        ignoreEligibility || metadata.Pages.Count > 1 || IsAllPages(metadata.SelectPage);
+    internal static bool IsEligibleDirectory(BbdownMetadata metadata, MyOption parent)
+    {
+        // json-only 按接口给出的分P重写 bbdown.json, 记录里有没有集数都无所谓
+        if (parent.JsonOnly) return true;
+        // 独占刷新只处理记过的分P: 一条记录也没有就没有产物可刷。显式 -p ALL 也不能凭空造出刷新范围,
+        // 空范围会退回 GetSelectedPages, 于是"只刷元数据"变成"下载整季"。
+        if (IsArtifactOnlyUpdate(parent)) return metadata.Pages.Count > 0;
+        // 显式 -p ALL / -dd 都是"这些目录我要处理"的明确要求, 全集证据筛选作废。
+        // 单P目录重放出的分P集合由 url 自己决定: ep / ss / ?p=N 都被接口锁定到那一集,
+        // 只有裸 BV、av 与 md 链接才会展开成全集追更。
+        // 记录里写着更窄的 -p 时不作废: 那等于当初刻意只下了某几集, 补弹幕请用 --danmaku-only。
+        if (parent.SelectPageSpecified && IsAllPages(parent.SelectPage)) return true;
+        if (parent.DownloadDanmaku && metadata.Pages.Count > 0
+            && (string.IsNullOrWhiteSpace(metadata.SelectPage) || IsAllPages(metadata.SelectPage))) return true;
+        return metadata.Pages.Count > 1 || IsAllPages(metadata.SelectPage);
+    }
 
     internal static bool IsAllPages(string? selectPage) =>
         string.Equals(selectPage?.Trim(), "ALL", StringComparison.OrdinalIgnoreCase);
@@ -81,16 +95,29 @@ internal static class UpdateDownloaded
         || !string.IsNullOrWhiteSpace(metadata.DanmakuFormats)
         || (metadata.Pages.Count > 0 && metadata.Pages.All(page => page.HasDanmakuArtifact));
 
-    internal static IReadOnlyList<BbdownMetadata> Scan(Targets targets, bool ignoreEligibility)
+    /// <summary>
+    /// 本次是否会真的刷弹幕。--danmaku-only 无条件会刷(下载侧 downloadDanmaku = -dd || --danmaku-only),
+    /// 否则看目录当初的弹幕记录。
+    /// </summary>
+    internal static bool WillRefreshDanmaku(MyOption parent, BbdownMetadata metadata) =>
+        parent.DanmakuOnly || ShouldRefreshDanmaku(metadata, parent.DownloadDanmaku);
+
+    internal static IReadOnlyList<BbdownMetadata> Scan(Targets targets, MyOption parent)
     {
         var found = new List<BbdownMetadata>();
         foreach (var dir in targets.MetadataDirs)
         {
             var metadata = BbdownMetadataReader.TryRead(dir);
             if (metadata is null) continue;
-            if (!IsEligibleDirectory(metadata, ignoreEligibility))
+            if (!IsEligibleDirectory(metadata, parent))
             {
-                Log($"跳过 {dir}: 只有 {metadata.Pages.Count} 个分P 且未按全集下载 (加 -p ALL 可强制追更)");
+                if (IsArtifactOnlyUpdate(parent))
+                    Log($"跳过 {dir}: bbdown.json 没有记载任何分P, 没有可刷新的产物");
+                else
+                    Log($"跳过 {dir}: 只有 {metadata.Pages.Count} 个分P 且未按全集下载"
+                        + (parent.DownloadDanmaku
+                            ? " (加 -p ALL 可强制追更)"
+                            : " (加 -p ALL 或 -dd 可强制追更; 只刷产物请改用 --danmaku-only/--metadata-only/--json-only)"));
                 continue;
             }
             found.Add(metadata);
@@ -115,7 +142,7 @@ internal static class UpdateDownloaded
                 child.SelectPageSpecified = true;
             }
         }
-        child.DownloadDanmaku = ShouldRefreshDanmaku(metadata, parent.DownloadDanmaku);
+        child.DownloadDanmaku = WillRefreshDanmaku(parent, metadata);
         if (IsArtifactOnlyUpdate(parent))
             child.UpdateRecordedPages = metadata.Pages.Select(page => page.Page).ToList();
         // json-only 是迁移语义: 更新全部分P(含新集), 写回当初发现 bbdown.json 的目录
@@ -139,13 +166,16 @@ internal static class UpdateDownloaded
                 ? Environment.CurrentDirectory
                 : Environment.ExpandEnvironmentVariables(parent.WorkDir);
         var targets = ResolveTargets(scanDir);
-        var ignoreEligibility = parent.SelectPageSpecified && IsAllPages(parent.SelectPage);
 
         Log($"追更扫描根目录: {targets.ExecDir}");
-        var found = Scan(targets, ignoreEligibility);
+        var found = Scan(targets, parent);
         if (found.Count == 0)
         {
-            Log("未找到可追更的目录: 需要存在 bbdown.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 可放宽筛选。");
+            Log(parent.JsonOnly
+                ? "未找到可迁移的目录: 目录下存在 bbdown.json 就会被处理, 迁移不受\"当初按全集下载\"的限制。"
+                : IsArtifactOnlyUpdate(parent)
+                    ? "未找到可刷新的目录: 需要存在 bbdown.json 且其中记载了至少一个分P。"
+                    : "未找到可追更的目录: 需要存在 bbdown.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 或 -dd 可放宽筛选。");
             return;
         }
 
@@ -161,7 +191,7 @@ internal static class UpdateDownloaded
                 : IsArtifactOnlyUpdate(parent)
                     ? $"已记载分P {string.Join(',', metadata.Pages.Select(p => p.Page))}"
                     : "全集";
-            var danmaku = parent.JsonOnly ? "不涉及" : ShouldRefreshDanmaku(metadata, parent.DownloadDanmaku) ? "刷新" : "跳过";
+            var danmaku = parent.JsonOnly ? "不涉及" : WillRefreshDanmaku(parent, metadata) ? "刷新" : "跳过";
             Log($"追更 {index + 1}/{found.Count}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
             try
             {

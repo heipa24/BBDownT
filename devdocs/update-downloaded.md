@@ -64,8 +64,11 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 `BbdownMetadataReader.TryRead` 是纯 IO：坏 JSON、无 `bbdown.json`、既无 `url` 又无 `sourceId` 都返回 `null`（跳过该目录），绝不抛给调用方。
 
-- 目录入选：`pages.Count > 1`（旧版文件没有 `selectPage`，多P目录本身就是全集证据）或 `selectPage == ALL`。显式 `-p ALL` 令该筛选作废。
-- 弹幕刷新：`danmakuFormats` 存在，或每个 `pages[]` 条目都记载了 `xml`/`ass`。显式 `-dd` 强制刷新。
+- 目录入选按模式分三条线（`IsEligibleDirectory(metadata, parent)`）：
+  - `--json-only` 是迁移，页集合来自接口，只要目录有可读的 `bbdown.json` 就入选，不受全集证据限制。
+  - `--danmaku-only`/`--metadata-only` 的作用范围是 `pages[]` 记过的分P，因此只要求 `pages.Count > 0`；一条记录也没有就跳过（空范围会退回 `GetSelectedPages`，"只刷元数据"会变质成"下载整季"），显式 `-p ALL` 也不能凭空造出刷新范围。
+  - 常规追更要补新集，才需要"当初按全集下载"的证据：`pages.Count > 1`（旧版文件没有 `selectPage`，多P目录本身就是证据）或 `selectPage == ALL`。显式 `-p ALL` 或显式 `-dd` 令该筛选作废——单P目录重放出的分P集合由 url 自己决定：`ep`/`ss`/`?p=N` 都被接口锁定到那一集，只有裸 `BV`/`av` 与 `md` 链接才会展开成全集追更；记录里写着更窄 `-p` 的目录不作废（当初刻意只下了某几集，补弹幕请用 `--danmaku-only`）。
+- 弹幕刷新：`danmakuFormats` 存在，或每个 `pages[]` 条目都记载了 `xml`/`ass`。显式 `-dd` 强制刷新；`--danmaku-only` 更是无条件刷新（`Program.cs` 里 `downloadDanmaku = DownloadDanmaku || DanmakuOnly`），故 `WillRefreshDanmaku` 与逐目录日志都用它，否则会把真要刷的弹幕标成"跳过"。
 - 分P选择：入选原因是 `ALL` 或旧文件多P时，重放 `-p ALL` 以取到新集；显式 `-p` 优先。
 - `--danmaku-only`/`--metadata-only` 把 `pages[]` 的页号交给 `MyOption.UpdateRecordedPages`，`DownloadPagesAsync` 用 `Program.RetainRecordedPages` 与接口当前分P取交集。不能拼成 `"1,2,3"` 丢给 `PageSelectionParser`：它对越界集号抛 `ArgumentException`，而撤集、`ss` 重新映射到别的季、目录改名都会让记载页号越界。
 

@@ -93,8 +93,61 @@ public class UpdateDownloadedTests : IDisposable
     [InlineData(1, "3-5", null, false)]
     public void IsEligibleDirectory_MatchesRecordedUsage_AndCanBeOverridden(int pages, string? selectPage, string? danmakuFormats, bool expected)
     {
-        Assert.Equal(expected, UpdateDownloaded.IsEligibleDirectory(Metadata(pages, selectPage, danmakuFormats), ignoreEligibility: false));
-        Assert.True(UpdateDownloaded.IsEligibleDirectory(Metadata(pages, selectPage, danmakuFormats), ignoreEligibility: true));
+        var metadata = Metadata(pages, selectPage, danmakuFormats);
+
+        Assert.Equal(expected, UpdateDownloaded.IsEligibleDirectory(metadata, new MyOption()));
+        Assert.True(UpdateDownloaded.IsEligibleDirectory(metadata, new MyOption { SelectPage = "ALL", SelectPageSpecified = true }));
+    }
+
+    [Theory]
+    [InlineData(true, false, 1, true)]
+    [InlineData(true, false, 0, false)]
+    [InlineData(false, true, 1, true)]
+    [InlineData(false, true, 0, false)]
+    public void IsEligibleDirectory_ExclusiveUpdateModes_NeedOnlyRecordedPages(bool danmakuOnly, bool metadataOnly, int pages, bool expected)
+    {
+        var parent = new MyOption { DanmakuOnly = danmakuOnly, MetadataOnly = metadataOnly };
+
+        Assert.Equal(expected, UpdateDownloaded.IsEligibleDirectory(Metadata(pages), parent));
+        // 当初只下了 -p 3 的目录对刷新模式同样是有效目标
+        Assert.Equal(expected, UpdateDownloaded.IsEligibleDirectory(Metadata(pages, "3"), parent));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void IsEligibleDirectory_JsonOnly_TakesAnyDirectoryWithMetadata(int pages)
+    {
+        Assert.True(UpdateDownloaded.IsEligibleDirectory(Metadata(pages), new MyOption { JsonOnly = true }));
+    }
+
+    [Theory]
+    [InlineData(1, null, false, true)]
+    [InlineData(1, "ALL", true, true)]
+    [InlineData(1, "3", false, false)]
+    [InlineData(0, null, false, false)]
+    public void IsEligibleDirectory_ExplicitDanmakuRelaxesFullCollectionEvidence(int pages, string? selectPage, bool plainExpected, bool danmakuExpected)
+    {
+        var metadata = Metadata(pages, selectPage);
+
+        Assert.Equal(plainExpected, UpdateDownloaded.IsEligibleDirectory(metadata, new MyOption()));
+        Assert.Equal(danmakuExpected, UpdateDownloaded.IsEligibleDirectory(metadata, new MyOption { DownloadDanmaku = true }));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void IsEligibleDirectory_ForcedAllDoesNotManufactureRefreshScope(bool danmakuOnly, bool metadataOnly)
+    {
+        var parent = new MyOption
+        {
+            DanmakuOnly = danmakuOnly,
+            MetadataOnly = metadataOnly,
+            SelectPage = "ALL",
+            SelectPageSpecified = true
+        };
+
+        Assert.False(UpdateDownloaded.IsEligibleDirectory(Metadata(0), parent));
     }
 
     [Theory]
@@ -116,19 +169,45 @@ public class UpdateDownloadedTests : IDisposable
         CreateBangumiDir("番A", 2);
         Directory.CreateDirectory(Path.Combine(root, "无元数据"));
 
-        var found = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), ignoreEligibility: false);
+        var found = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), new MyOption());
 
         Assert.Single(found);
         Assert.Equal("番A", Path.GetFileName(found[0].Dir));
     }
 
     [Fact]
-    public void Scan_SinglePageDirectoryIsIgnoredUnlessEligibilityIgnored()
+    public void Scan_SinglePageDirectoryIsIgnoredUnlessSelectPageAllIsForced()
     {
         CreateBangumiDir("单P", 1);
 
-        Assert.Empty(UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), ignoreEligibility: false));
-        Assert.Single(UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), ignoreEligibility: true));
+        Assert.Empty(UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), new MyOption()));
+        Assert.Single(UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root),
+            new MyOption { SelectPage = "ALL", SelectPageSpecified = true }));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Scan_SinglePageDirectoryIsTakenByExclusiveUpdateModes(bool danmakuOnly, bool metadataOnly, bool jsonOnly)
+    {
+        CreateBangumiDir("单P", 1);
+
+        var found = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root),
+            new MyOption { DanmakuOnly = danmakuOnly, MetadataOnly = metadataOnly, JsonOnly = jsonOnly });
+
+        Assert.Single(found);
+    }
+
+    [Fact]
+    public void Scan_ExplicitDanmakuTakesSinglePageDir_ButNotOneRecordedWithNarrowSelection()
+    {
+        CreateBangumiDir("单P", 1);
+        CreateBangumiDir("只下过P3", 1, """  "selectPage": "3", """);
+
+        var found = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), new MyOption { DownloadDanmaku = true });
+
+        Assert.Equal("单P", Path.GetFileName(Assert.Single(found).Dir));
     }
 
     [Fact]
@@ -194,6 +273,16 @@ public class UpdateDownloadedTests : IDisposable
         Assert.True(marked.DownloadDanmaku);
         Assert.False(plain.DownloadDanmaku);
         Assert.True(forced.DownloadDanmaku);
+    }
+
+    [Fact]
+    public void BuildChild_DanmakuOnlyTurnsDanmakuOn_EvenForDirThatNeverRecordedIt()
+    {
+        var unrecorded = UpdateDownloaded.BuildChild(new MyOption { DanmakuOnly = true }, Metadata(1), root);
+        var plain = UpdateDownloaded.BuildChild(new MyOption(), Metadata(1), root);
+
+        Assert.True(unrecorded.DownloadDanmaku);
+        Assert.False(plain.DownloadDanmaku);
     }
 
     [Theory]
@@ -319,6 +408,20 @@ public class UpdateDownloadedTests : IDisposable
         await UpdateDownloaded.RunAsync(new MyOption(), root, _ => { runs++; return Task.CompletedTask; });
 
         Assert.Equal(0, runs);
+    }
+
+    [Fact]
+    public async Task RunAsync_MetadataOnly_RunsSinglePageDirectory_AndKeepsItInScope()
+    {
+        CreateBangumiDir("单P", 1);
+        var runs = new List<MyOption>();
+
+        await UpdateDownloaded.RunAsync(new MyOption { MetadataOnly = true }, root,
+            option => { runs.Add(option); return Task.CompletedTask; });
+
+        var child = Assert.Single(runs);
+        Assert.True(child.MetadataOnly);
+        Assert.Equal(new[] { 1 }, child.UpdateRecordedPages);
     }
 
     [Fact]

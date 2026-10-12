@@ -535,8 +535,11 @@ BBDownT ud "D:\Anime" --only-show-info
 
 入选与刷新规则：
 
-- 目录入选需要 `bbdown.json` 记载的分P数量大于 1（旧版文件的证据）**或** `selectPage` 为 `ALL`。显式带上 `-p ALL` 时该筛选作废，所有含 `bbdown.json` 的目录都会被处理。
-- 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
+- 目录入选条件按模式不同：
+  - `--json-only`（迁移）只要目录下有可读的 `bbdown.json` 就会被处理，不受"当初按全集下载"的限制。
+  - `--danmaku-only` / `--metadata-only` 只处理 `bbdown.json` 里记载过的分P，因此单分P的目录同样会被处理；记载里一个分P都没有则跳过（没有可刷新的产物）。
+  - 常规追更要补新集，才要求 `bbdown.json` 记载的分P数量大于 1（旧版文件的证据）**或** `selectPage` 为 `ALL`；显式带上 `-p ALL` **或** `-dd` 时该筛选作废，所有含 `bbdown.json` 的目录都会被处理（`-dd` 对记载过更窄 `-p` 的目录仍不放宽，那等于当初刻意只下了某几集）。
+- 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕，`--danmaku-only` 则无条件刷。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
 - 入选目录若标记为全集下载（或旧文件的分P数大于1），追更会自动按 `-p ALL` 执行以取到新集；显式传入的 `-p` 优先。
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdown.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。
 - `--json-only` 是迁移模式：只把各目录的 `bbdown.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥；根命令 `BBDownT <视频> --json-only` 也可以单独为一个视频登记元数据。
