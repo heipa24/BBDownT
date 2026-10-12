@@ -62,7 +62,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ## 扫描与筛选
 
-`BbdownMetadataReader.TryRead` 是纯 IO：坏 JSON、无 `bbdown.json`、既无 `url` 又无 `sourceId` 都返回 `null`（跳过该目录），绝不抛给调用方。
+`BbdownMetadataReader.TryRead` 是纯 IO：坏 JSON、无 `bbdown.json`、既无 `url` 又无 `sourceId` 都返回 `null`，绝不抛给调用方。`Scan` 对返回 `null` 的目录分两种口径播报：目录里**有** `bbdown.json` 却读不出来源 → `LogWarn`（这种目录整目录零产出，静默跳过只会被当成"莫名其妙被落下"）；根本没有该文件 → `LogDebug`（追更仓库根时 `logs/`、编码目录这类兄弟目录属正常）。
 
 - 目录入选按模式分三条线（`IsEligibleDirectory(metadata, parent)`）：
   - `--json-only` 是迁移，页集合来自接口，只要目录有可读的 `bbdown.json` 就入选，不受全集证据限制。
@@ -86,8 +86,8 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 | | `--export-metadata` (`-em`) | `--apply-metadata` (`-am`) |
 |---|---|---|
-| 网络 | view/season + 章节 + 字幕 + 封面，**不进 playurl** | 零 |
-| ffprobe | 原文件一次（结果落进 sidecar） | 只探测暂存文件（时长守卫） |
+| 网络 | view/season + 章节 + 字幕 + 封面；**不调 playurl 取流地址**，但番剧在 `view_points` 为空时会读一次播放响应取 `clip_info` 分段 | 零 |
+| ffprobe | 原文件一次（结果落进 sidecar） | 每文件一次只读文件头的比对（`MetadataFingerprint`）+ 暂存文件时长守卫 |
 | 写视频 | 从不 | 每文件 ffmpeg `-c copy` 重封装 |
 | 调度 | 逐目录串行，沿用 `--delay-per-video` | `(目录 × 文件)` 扁平扇出，`--concurrent-mux` 限并发 |
 
@@ -101,13 +101,17 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 每个视频旁：`<视频名>.meta.json` + `<视频名>.meta/`（`cover.jpg`、`sub-N.srt|ass`）。**没有**复用 `bbdown.json`：后者是"这个目录当初怎么下的"的登记簿（目录级、读-改-写、全局锁），sidecar 是"待办工作"，而且并发时以 `(sidecar → 视频)` 为工作单元才是"一个工人、一个输入、一个输出、零共享文件"，否则 N 个工人要抢同一份目录级 JSON。读写走 `JsonNode` DOM（抄 `BbdownMetadataReader` 的"任何异常都只当没有元数据"），写经 `MediaOutput.Write` 原子落盘，`MetadataSidecarIO.Read` 把 `media.file` 与附属文件名解析成绝对路径。
 
-关键是 `original.formatTags`/`original.streams`：`BBDownTMuxer.UpdateMetadata` 用 `-map_metadata:g -1 -map_metadata:s -1` 关闭了继承，音频语言、字幕标题这些接口拿不到的标签必须透传，今天靠 `MediaProbe.ReadTags(savePath)` 现读（`Program.cs:1420`）。导出时把它读回来落盘，写回阶段才可能"零探测原文件"。章节同理：导出侧就把"接口章节优先、为空则用文件里的"算成最终值，写回只认一个数组，`preserved.Chapters` 恒为空。`media.hasVideoStream` 由流级标签推出 `audioOnly`，`media.sizeBytes` 用于陈旧判定。
+关键是 `original.formatTags`/`original.streams`：`BBDownTMuxer.UpdateMetadata` 用 `-map_metadata:g -1 -map_metadata:s -1` 关闭了继承，音频语言、字幕标题这些接口拿不到的标签必须透传，今天靠 `MediaProbe.ReadTags(savePath)` 现读（`Program.cs:1420`）。导出时把它读回来落盘，写回阶段才可能"零探测原文件"。章节同理：导出侧就把"三层来源"算成最终值（见下），写回只认一个数组，`preserved.Chapters` 恒为空。`media.hasVideoStream` 由流级标签推出 `audioOnly`，`media.sizeBytes` 用于陈旧判定。
 
 ### 导出路径
 
-挂在 `DownloadPagesAsync` 里 `--json-only` 早退的同款位置（`Program.cs:672-677` 之后），调 `Program.ExportMetadataSidecars`。**没有**把开关塞进 `DownloadPageAsync`：那个 489 行的函数带 `goto downloadPage` 重试态，要在 ≥5 处判分支，还照付每集一次的 `ExtractTracksAsync`（playurl）——而刷新根本不需要同步长。早退位置已经有 `vInfo`、被 `RetainRecordedPages` 收窄过的 `plan.Pages`、`input`、`apiType`、`lang`，`SetUpWork` 也已跑完凭据与二进制定位，导出阶段仍是串行，不存在 chdir 竞争。
+挂在 `DownloadPagesAsync` 里 `--json-only` 早退的同款位置（`Program.cs:672-677` 之后），调 `Program.ExportMetadataSidecars`。**没有**把开关塞进 `DownloadPageAsync`：那个 489 行的函数带 `goto downloadPage` 重试态，要在 ≥5 处判分支，还要顺带走一遍轨道选择、PCDN 替换、试看门控这些与刷新无关的流程。早退位置已经有 `vInfo`、被 `RetainRecordedPages` 收窄过的 `plan.Pages`、`input`、`apiType`、`lang`、`aidOri`、`firstEncoding`，`SetUpWork` 也已跑完凭据与二进制定位，导出阶段仍是串行，不存在 chdir 竞争。
 
-每步都尽力而为、单分P失败只记日志：定位成片（优先 `UpdateRecordedFiles[page]` 拼 `BbdownJsonDir`，免疫 `-F/-M` 漂移；退回 `BuildMetadataRefreshPath`）→ `ReadTags` → 时长不足整集则跳过（`IsDurationShorterThanEpisode`，替掉会员门控的 `CheckPreviewMetadataRefresh`）→ 整体重建附属目录 → `FetchPointsAsync` → 字幕按 `sub-N` 序号命名（`lan` 里可能带 `/`，序号让写读两侧顺序天然一致）→ 封面 → 写 sidecar。`pubTime` 取 `p.pubTime`（与刷新路径一致，注意首次混流用的是 `vInfo.PubTime`，两者不同源）。
+导出**不下载任何媒体、不解析可选流**，但会为章节读一次播放响应（见下），所以"导出完全不碰 playurl"的说法只在不需要番剧分段时成立。
+
+每步都尽力而为、单分P失败只记日志：定位成片（优先 `UpdateRecordedFiles[page]` 拼 `BbdownJsonDir`，免疫 `-F/-M` 漂移；退回 `BuildMetadataRefreshPath`，两个候选的完整路径都会在跳过日志里给出）→ `ReadTags` → 时长不足整集则跳过（`IsDurationShorterThanEpisode`，替掉会员门控的 `CheckPreviewMetadataRefresh`）→ 整体重建附属目录 → 章节 → 字幕按 `sub-N` 序号命名（`lan` 里可能带 `/`，序号让写读两侧顺序天然一致）→ 封面 → 写 sidecar。`pubTime` 取 `p.pubTime`（与刷新路径一致，注意首次混流用的是 `vInfo.PubTime`，两者不同源）。
+
+**章节必须与混流同源**：`ExportOnePageSidecar` 的取章节顺序是 `FetchPointsAsync`（player 接口 `view_points`）→ 播放响应的 `ExtraPoints`（`Parser.ExtractTracksAsync(...)`，`aidOri` 形如 `ep:` 才认得出番剧，必须透传原串）→ 文件已有章节，与 `Program.cs:727`+`:805-808`+`UpdateMetadata` 的 `preserved.Chapters` 回退逐层对应。第二层缺失时的表现是"刷新看起来没生效"：番剧的 `view_points` 基本为空，于是直接退到第三层，把改名之前写进文件的 `正片`/空标题原样抄回 sidecar（2026-10-13 线上实测：BLOOM 章节停在 1332 而整集 1415、成龙历险记 4 段全空标题）。第二层只在第一层为空时才发请求，失败（会员受限/风控）只警告并继续走第三层，不中断该页导出；分段与是否登录、是否试看无关（`devdocs/bangumi-chapters.md` 实测）。
 
 因为导出不进 `HandleExistingOutput`，`Program.cs:1403-1406` 那段"刷新后删除封面/字幕"的逻辑一行都不用改——这是将产物直接下载到附属目录、而不是先下临时目录再搬的最大理由。`NeedsMuxer` 加了 `|| MetadataExport`（导出不需要 ffmpeg），`FindBinaries` 的 ffprobe 门放宽到 `(MetadataOnly || MetadataExport) && !SkipMux`（ffmpeg 门保持原样，否则导出会被无 ffmpeg 的环境卡住）。
 

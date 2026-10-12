@@ -72,7 +72,7 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode() };
 
         await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>",
-            "https://www.bilibili.com/bangumi/play/ss1", "WEB", "",
+            "https://www.bilibili.com/bangumi/play/ss1", "WEB", "", "ep:1", null,
             (_, _) => Task.FromException(new InvalidOperationException("干跑不该下载封面")),
             _ => FullEpisodeProbe, ApiChapters);
 
@@ -97,6 +97,85 @@ public class MetadataExportTests : IDisposable
         Assert.True(sidecar.HasVideoStream);
     }
 
+    private static Task<List<ViewPoint>> NoChapters(string cid, string aid) =>
+        Task.FromResult(new List<ViewPoint>());
+
+    private static Task<List<ViewPoint>> NoClipChapters(Page p) => Task.FromResult(new List<ViewPoint>());
+
+    /// <summary>播放接口的 clip_info 才有的形态: 片头片尾命名 + 空隙与尾部铺满 Main。</summary>
+    private static Task<List<ViewPoint>> ClipChapters() => Task.FromResult(new List<ViewPoint>
+    {
+        new() { title = "Main", start = 0, end = 1242 },
+        new() { title = "Outro", start = 1242, end = 1332 },
+        new() { title = "Main", start = 1332, end = 1415 }
+    });
+
+    [Fact]
+    public async Task ExportTakesChaptersFromThePlayResponse_WhenTheApiHasNoViewPoints()
+    {
+        var video = CreateVideo("[P01]番剧标题.mp4");
+        var pages = new List<Page> { Episode() };
+
+        await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
+            "<videoTitle>", "ep:259654", "WEB", "", "ep:259654", null,
+            (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, NoChapters, null, _ => ClipChapters());
+
+        var sidecar = MetadataSidecarIO.Read(MetadataSidecarIO.SidecarPathFor(video))!;
+        // 不能再退到文件里那份改名之前的旧章节("已有章节"), 否则 Main/铺满永远刷不出来
+        Assert.Equal(new[] { "Main", "Outro", "Main" }, sidecar.Chapters.Select(point => point.title));
+        Assert.Equal(1415, sidecar.Chapters[^1].end);
+    }
+
+    [Fact]
+    public async Task ExportReplacesEmptyChapterTitlesFromThePlayResponse()
+    {
+        var video = CreateVideo("[P01]番剧标题.mp4");
+        var pages = new List<Page> { Episode() };
+
+        await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
+            "<videoTitle>", "ep:259654", "WEB", "", "ep:259654", null,
+            (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, NoChapters, null, _ => ClipChapters());
+
+        var sidecar = MetadataSidecarIO.Read(MetadataSidecarIO.SidecarPathFor(video))!;
+        Assert.All(sidecar.Chapters, point => Assert.NotEqual("", point.title));
+    }
+
+    [Fact]
+    public async Task ExportPrefersViewPointsAndNeverCallsThePlayResponse()
+    {
+        var video = CreateVideo("[P01]番剧标题.mp4");
+        var pages = new List<Page> { Episode() };
+        var clipCalls = 0;
+
+        await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
+            "<videoTitle>", "ss1", "WEB", "", "ss1", null,
+            (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, ApiChapters, null,
+            _ => { clipCalls++; return ClipChapters(); });
+
+        // 与混流路径同序: view_points 有值就不该再花一次播放接口
+        Assert.Equal(0, clipCalls);
+        var sidecar = MetadataSidecarIO.Read(MetadataSidecarIO.SidecarPathFor(video))!;
+        Assert.Equal("接口章节", Assert.Single(sidecar.Chapters).title);
+    }
+
+    [Fact]
+    public async Task APlayResponseFailureDegradesToFileChapters_WithoutFailingTheExport()
+    {
+        var video = CreateVideo("[P01]番剧标题.mp4");
+        var pages = new List<Page> { Episode() };
+
+        await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
+            "<videoTitle>", "ep:259654", "WEB", "", "ep:259654", null,
+            (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, NoChapters, null,
+            _ => Task.FromException<List<ViewPoint>>(new HttpRequestException("大会员专享限制")));
+
+        var sidecar = MetadataSidecarIO.Read(MetadataSidecarIO.SidecarPathFor(video))!;
+        Assert.Equal("已有章节", Assert.Single(sidecar.Chapters).title);
+        // 其余字段照常写出, 一个接口失败不该拖垮整页导出
+        Assert.Equal("番剧标题", sidecar.Title);
+        Assert.Equal("旧简介", Assert.Single(sidecar.FormatTags).Value);
+    }
+
     [Fact]
     public async Task ExportKeepsTheChaptersFromTheFile_WhenTheApiReportsNone()
     {
@@ -104,11 +183,26 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode() };
 
         await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
-            "<videoTitle>", "ss1", "WEB", "", (_, _) => Task.CompletedTask, _ => FullEpisodeProbe,
-            (_, _) => Task.FromResult(new List<ViewPoint>()));
+            "<videoTitle>", "ss1", "WEB", "", "ep:1", null, (_, _) => Task.CompletedTask, _ => FullEpisodeProbe,
+            (_, _) => Task.FromResult(new List<ViewPoint>()), null, NoClipChapters);
 
         var sidecar = MetadataSidecarIO.Read(MetadataSidecarIO.SidecarPathFor(video))!;
         Assert.Equal("已有章节", Assert.Single(sidecar.Chapters).title);
+    }
+
+    [Fact]
+    public void TheSkipReasonNamesBothCandidatePaths()
+    {
+        var option = ExportOption("从未下载.mp4", root);
+        var pages = new List<Page> { Episode() };
+
+        var target = Program.ResolveSidecarTargetPath(option, Info(pages), pages[0], 1,
+            "<videoTitle>", "WEB");
+
+        Assert.Null(target.Path);
+        // 只说"找不到文件"等于没说: 记录名与模板名都必须可见, 才能分辨没下过 / 模板漂移 / 记录过期
+        Assert.Contains("从未下载.mp4", target.Attempts);
+        Assert.Contains("番剧标题.mp4", target.Attempts);
     }
 
     [Fact]
@@ -120,7 +214,7 @@ public class MetadataExportTests : IDisposable
         option.SkipSubtitle = true;
         option.SkipCover = false;
 
-        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "",
+        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "", "ep:1", null,
             (_, path) =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -143,7 +237,7 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode(dur: 1419) };
 
         await Program.ExportMetadataSidecars(ExportOption(Path.GetFileName(video), root), Info(pages), pages,
-            "<videoTitle>", "ss1", "WEB", "", (_, _) => Task.CompletedTask,
+            "<videoTitle>", "ss1", "WEB", "", "ep:1", null, (_, _) => Task.CompletedTask,
             _ => """{ "format": { "duration": "360" } }""", ApiChapters);
 
         Assert.False(File.Exists(MetadataSidecarIO.SidecarPathFor(video)));
@@ -155,7 +249,7 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode() };
 
         await Program.ExportMetadataSidecars(ExportOption("没下载.mp4", root), Info(pages), pages,
-            "<videoTitle>", "ss1", "WEB", "", (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, ApiChapters);
+            "<videoTitle>", "ss1", "WEB", "", "ep:1", null, (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, ApiChapters);
 
         Assert.Empty(Directory.GetFiles(root, "*.json"));
     }
@@ -168,7 +262,7 @@ public class MetadataExportTests : IDisposable
         option.OnlyShowInfo = true;
         var pages = new List<Page> { Episode() };
 
-        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "",
+        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "", "ep:1", null,
             (_, _) => Task.FromException(new InvalidOperationException("干跑不该下载封面")), _ => FullEpisodeProbe,
             ApiChapters);
 
@@ -184,7 +278,7 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode() };
         var option = new MyOption { MetadataExport = true, SkipSubtitle = true, SkipCover = true };
 
-        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "",
+        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "", "ep:1", null,
             (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, ApiChapters);
 
         Assert.True(File.Exists(MetadataSidecarIO.SidecarPathFor(video)));
@@ -200,7 +294,7 @@ public class MetadataExportTests : IDisposable
         var pages = new List<Page> { Episode() };
         var option = ExportOption(Path.GetFileName(video), root);
 
-        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "",
+        await Program.ExportMetadataSidecars(option, Info(pages), pages, "<videoTitle>", "ss1", "WEB", "", "ep:1", null,
             (_, _) => Task.CompletedTask, _ => FullEpisodeProbe, ApiChapters);
 
         // 上一次导出残留的附属文件不该跟着写回进容器

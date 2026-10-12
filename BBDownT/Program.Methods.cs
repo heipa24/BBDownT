@@ -291,19 +291,26 @@ internal partial class Program
 
     /// <summary>
     /// --export-metadata: 把已存在成片的元数据写到视频外部(&lt;视频名&gt;.meta.json 与 &lt;视频名&gt;.meta/ 附属目录),
-    /// 全程不进 playurl、不下载媒体、不重写视频。写出内容与 --metadata-only 一次刷新所用的入参一一对应,
-    /// 因此 --apply-metadata 只读这些文件即可, 既不调接口也不再 ffprobe 原文件。
+    /// 不下载媒体、不重写视频。写出内容与 --metadata-only 一次刷新所用的入参一一对应,
+    /// 因此 --apply-metadata 只读这些文件即可, 不必再为取标签读一遍原文件。
     /// 尽力而为: 单个分P失败只记日志, 绝不让整批导出中断。
     /// </summary>
+    /// <param name="aidOri">原始输入串(如 <c>ep:259654</c>): 播放接口要靠它认出番剧, 不能换成 <c>p.aid</c>。</param>
     internal static async Task ExportMetadataSidecars(MyOption myOption, VInfo vInfo, IReadOnlyList<Page> pages,
-        string savePathFormat, string input, string apiType, string lang,
+        string savePathFormat, string input, string apiType, string lang, string aidOri, string? firstEncoding,
         Func<string, string, Task>? downloadCover = null, Func<string[], string?>? readProbe = null,
         Func<string, string, Task<List<ViewPoint>>>? fetchPoints = null,
-        Func<Page, string, Task<List<SidecarSubtitle>>>? saveSubtitles = null)
+        Func<Page, string, Task<List<SidecarSubtitle>>>? saveSubtitles = null,
+        Func<Page, Task<List<ViewPoint>>>? fetchClipPoints = null)
     {
         downloadCover ??= (url, path) => DownloadFileAsync(url, path, new DownloadConfig());
         fetchPoints ??= FetchPointsAsync;
         saveSubtitles ??= (page, assets) => ExportSidecarSubtitlesAsync(myOption, page, assets);
+        // 番剧的 Main/Intro/Outro 与"铺满整集"只存在于播放响应的 clip_info(见 devdocs/bangumi-chapters.md),
+        // 与混流路径的 FetchTracks 同一入口; 这里只需要分段, 因此 qn 用默认、不指定配音语言。
+        fetchClipPoints ??= async page => (await Parser.ExtractTracksAsync(aidOri, page.aid, page.cid, page.epid,
+            myOption.UseTvApi, myOption.UseIntlApi, myOption.UseAppApi, firstEncoding ?? string.Empty, "0",
+            null)).ExtraPoints;
         var pagesCount = vInfo.PagesInfo.Count;
         var written = 0;
         var skipped = 0;
@@ -316,7 +323,7 @@ internal partial class Program
                 try
                 {
                     if (await ExportOnePageSidecar(myOption, vInfo, p, pagesCount, savePathFormat, input, apiType,
-                            lang, downloadCover, readProbe, fetchPoints, saveSubtitles))
+                            lang, downloadCover, readProbe, fetchPoints, saveSubtitles, fetchClipPoints))
                         written++;
                     else
                         skipped++;
@@ -339,22 +346,30 @@ internal partial class Program
                 + "，重跑同一条 --export-metadata 即从断点继续");
             throw;
         }
-        Log($"外挂元数据导出完成：写出 {written} 个 sidecar, 跳过 {skipped} 个 (未改动任何视频文件)");
+        Log($"外挂元数据导出完成：写出 {written} 个 sidecar, 跳过 {skipped} 个, 共 {pages.Count} 页 (未改动任何视频文件)");
+        if (written == 0)
+        {
+            LogWarn(pages.Count == 0
+                ? "本目录一页都没处理: 接口返回的分P与 bbdown.json 记载的页号没有交集(撤集、ss 重新映射到别的季都会这样), 请核对 bbdown.json 的 pages 与来源链接"
+                : "本目录没写出任何 sidecar: 逐页跳过原因见上面的每页日志");
+        }
     }
 
     private static async Task<bool> ExportOnePageSidecar(MyOption myOption, VInfo vInfo, Page p, int pagesCount,
         string savePathFormat, string input, string apiType, string lang,
         Func<string, string, Task> downloadCover, Func<string[], string?>? readProbe,
         Func<string, string, Task<List<ViewPoint>>> fetchPoints,
-        Func<Page, string, Task<List<SidecarSubtitle>>> saveSubtitles)
+        Func<Page, string, Task<List<SidecarSubtitle>>> saveSubtitles,
+        Func<Page, Task<List<ViewPoint>>> fetchClipPoints)
     {
-        var videoPath = ResolveSidecarTargetPath(myOption, vInfo, p, pagesCount, savePathFormat, apiType);
-        if (videoPath is null)
+        var target = ResolveSidecarTargetPath(myOption, vInfo, p, pagesCount, savePathFormat, apiType);
+        if (target.Path is null)
         {
-            Log($"跳过 P{p.index}: 找不到已存在的输出文件, 该集要么还没下载, 要么文件名与 bbdown.json/-F 模板都对不上");
+            Log($"跳过 P{p.index}: 找不到已存在的输出文件, 试过 {target.Attempts}");
             return false;
         }
 
+        var videoPath = target.Path;
         var sidecarPath = MetadataSidecarIO.SidecarPathFor(videoPath);
         if (myOption.OnlyShowInfo)
         {
@@ -382,9 +397,22 @@ internal partial class Program
         var episodeId = (pagesCount > 1 || (vInfo.IsBangumi && !vInfo.IsBangumiEnd)) ? p.title : "";
         var description = string.IsNullOrEmpty(p.desc) ? vInfo.Desc : p.desc;
 
-        // 接口没给章节时回读文件里已有的, 与 BBDownTMuxer.UpdateMetadata 的回退一致;
-        // 在这里就把最终值算清楚, 写回阶段只认 sidecar 里的一个数组。
+        // 三层来源, 顺序与混流路径逐字一致(Program.cs:727 然后 :805-808, 最后 UpdateMetadata:320):
+        // 1) player 接口的 view_points(普通视频才有); 2) 播放响应的 clip_info(番剧的 Main/Intro/Outro
+        // 与"铺满整集"只在这里, 见 devdocs/bangumi-chapters.md); 3) 文件里已有的章节。
+        // 少了第 2 层, 番剧就会一路退到第 3 层, 把改名之前留下的"正片"/空标题原样抄进 sidecar。
         var chapters = await fetchPoints(p.cid, p.aid);
+        if (chapters.Count == 0)
+        {
+            try
+            {
+                chapters = await fetchClipPoints(p);
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"P{p.index} 取播放接口分段失败, 章节沿用原有值: {ex.Message}");
+            }
+        }
         if (chapters.Count == 0) chapters = original?.Chapters ?? [];
 
         var subtitles = await saveSubtitles(p, assetDir);
@@ -424,11 +452,16 @@ internal partial class Program
 
     /// <summary>
     /// sidecar 的目标成片文件名优先取 bbdown.json 里 pages[].file 记下的原名(免疫 -F/-M 模板漂移),
-    /// 没有记录时退回与 --metadata-only 相同的拼名算法(按当前模板, 不带轨道占位符)。
+    /// 没有记录或记录已失效时退回与 --metadata-only 相同的拼名算法(按当前模板, 不带轨道占位符)。
+    /// 两个候选的完整路径都要带回去: 集数没下过、模板与当初不一致、bbdown.json 记的是旧名字这三种情况
+    /// 在日志里长得一模一样, 没有路径就没法定位。
     /// </summary>
-    internal static string? ResolveSidecarTargetPath(MyOption myOption, VInfo vInfo, Page p, int pagesCount,
+    internal readonly record struct SidecarTarget(string? Path, string Attempts);
+
+    internal static SidecarTarget ResolveSidecarTargetPath(MyOption myOption, VInfo vInfo, Page p, int pagesCount,
         string savePathFormat, string apiType)
     {
+        var attempts = new List<string>();
         if (myOption.UpdateRecordedFiles != null
             && myOption.UpdateRecordedFiles.TryGetValue(p.index, out var recorded)
             && !string.IsNullOrWhiteSpace(recorded))
@@ -437,13 +470,16 @@ internal partial class Program
                 ? Environment.CurrentDirectory
                 : myOption.BbdownJsonDir;
             var recordedPath = Path.GetFullPath(Path.Combine(dir, recorded));
-            if (IsUsableArtifact(recordedPath)) return recordedPath;
+            if (IsUsableArtifact(recordedPath)) return new SidecarTarget(recordedPath, $"bbdown.json 记录的 {recordedPath}");
+            attempts.Add($"bbdown.json 记录的 {recordedPath}");
         }
 
         var savePath = BuildMetadataRefreshPath(myOption, new ParsedResult(), savePathFormat,
             NormalizePageTitle(ResolvePageTitle(vInfo, p)), p, pagesCount, apiType, vInfo.PubTime, null);
         var candidate = Path.GetFullPath(savePath);
-        return IsUsableArtifact(candidate) ? candidate : null;
+        if (IsUsableArtifact(candidate)) return new SidecarTarget(candidate, $"按模板拼出的 {candidate}");
+        attempts.Add($"按模板拼出的 {candidate}");
+        return new SidecarTarget(null, string.Join(" 与 ", attempts));
     }
 
     private static string NormalizePageTitle(string title)

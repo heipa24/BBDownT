@@ -671,11 +671,12 @@ partial class Program
             return;
         }
 
-        // --export-metadata: 把元数据写到视频外部的 sidecar, 同样全程不进 playurl/下载/混流链路,
-        // 因此比 --metadata-only 逐文件整读整写快得多; 真正写回视频交给 --apply-metadata
+        // --export-metadata: 把元数据写到视频外部的 sidecar, 不下载媒体也不重写视频, 因此比 --metadata-only
+        // 逐文件整读整写快得多; 真正写回视频交给 --apply-metadata。章节仍与混流路径同源(view_points -> playurl)。
         if (myOption.MetadataExport)
         {
-            await ExportMetadataSidecars(myOption, vInfo, plan.Pages, plan.SavePathFormat, input, apiType, lang);
+            await ExportMetadataSidecars(myOption, vInfo, plan.Pages, plan.SavePathFormat, input, apiType, lang,
+                aidOri, firstEncoding);
             return;
         }
 

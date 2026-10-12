@@ -120,7 +120,16 @@ internal static class UpdateDownloaded
         foreach (var dir in targets.MetadataDirs)
         {
             var metadata = BbdownMetadataReader.TryRead(dir);
-            if (metadata is null) continue;
+            if (metadata is null)
+            {
+                // 传仓库根时兄弟目录里混着 logs/、h264/ 这类非剧集目录, 没有 bbdown.json 属正常, 只记调试;
+                // 但"有文件却读不出来源"必须说出来, 否则那个目录就像凭空蒸发一样(整目录一个产物都不产生)。
+                if (File.Exists(Path.Combine(dir, BbdownMetadataReader.FileName)))
+                    LogWarn($"跳过 {dir}: 有 bbdown.json 但读不出来源(既无 url 又无 sourceId, 或 JSON 损坏), 本次不处理");
+                else
+                    LogDebug($"跳过 {dir}: 没有 {BbdownMetadataReader.FileName}");
+                continue;
+            }
             if (!IsEligibleDirectory(metadata, parent))
             {
                 if (IsArtifactOnlyUpdate(parent))
@@ -249,6 +258,11 @@ internal static class UpdateDownloaded
                 {
                     failed++;
                     LogError($"追更失败 {metadata.Dir}: {(Config.DEBUG_LOG ? failure.ToString() : failure.Message)}");
+                    // 独占模式失败的后果与"下载失败"完全不同: 一个产物都不会产生, 不说清楚会被当成"跳过了"
+                    if (parent.MetadataExport)
+                        LogError($"该目录本次未产出任何 sidecar: 后面的 --apply-metadata 也就无它可写回; 修好上面的原因后重跑 --export-metadata");
+                    else if (parent.DanmakuOnly || parent.MetadataOnly)
+                        LogError($"该目录本次未刷新任何产物, 重跑同一命令即可继续");
                 }
                 done++;
             }

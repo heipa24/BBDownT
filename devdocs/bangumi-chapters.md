@@ -6,6 +6,7 @@
 
 - 只有番剧路径会生成这类章节：`Parser.ParseAsync` 在 `bangumi`（`ep:` 链接或 cheese）为真时调用 `PlayResponseMapper.MapClipInfo`（`BBDownT.Core\Parser.cs:299-303`），普通视频仍走 `view_points`。
 - 结果落在 `ParsedResult.ExtraPoints`，由 `Program` 在分P 没有 `view_points` 时赋给 `p.points`（`BBDownT\Program.cs:805-808`、`:1072`），最终由 `BBDownTUtil.GetFFmpegMetaString` 写成 `[CHAPTER]` 元数据。
+- `--export-metadata` 走**同一套三层顺序**（`Program.Methods.cs` 的 `ExportOnePageSidecar`：`view_points` → 播放响应的分段 → 文件已有章节），且只在 `view_points` 为空时才发这次播放接口。漏掉中间那层时番剧会一路退到"文件已有章节"，把改名之前写入的 `正片`/空标题原样抄进 sidecar，写回后看起来"什么都没刷新"——这就是 2026-10-13 那次修复的内容。实测响应里的分段与是否登录、是否试看无关，会员过期同样能取到。
 - 接口只返回空分段（或字段不可用）时**不写任何章节**，不会退化成一条覆盖全片的章节。
 
 ## 实测数据（2026-10-12）
@@ -43,7 +44,7 @@
 
 ## 命名兼容
 
-标题统一成英文后，只有新下载的文件或重新刷元数据的文件会是 `Main`。历史文件里的中文 `正片` 章节用 `BBDownT ud <目录> --metadata-only` 即可原地刷新（不重编码音视频流）。README 与 devdocs 里“完整正片”的说法指的是整集内容（试看校验语境，见 `devdocs\update-downloaded.md`），与章节标题无关，保持不变。
+标题统一成英文后，只有新下载的文件或重新刷元数据的文件会是 `Main`。历史文件里的中文 `正片` 章节用 `BBDownT ud <目录> --metadata-only` 或分两步的 `--export-metadata` + `--apply-metadata` 都能原地刷新（不重编码音视频流）。两条路径的章节来源必须一致：`--export-metadata` 也要在读不到 `view_points` 时去读播放响应的分段，否则它会退回"文件里已有的章节"，把改名之前的 `正片`/空标题原样抄回去，刷新看着成功实则什么都没改（2026-10-13 线上踩到，见 `devdocs\update-downloaded.md` 的导出路径一节）。README 与 devdocs 里“完整正片”的说法指的是整集内容（试看校验语境，见 `devdocs\update-downloaded.md`），与章节标题无关，保持不变。
 
 ## 已知不处理
 

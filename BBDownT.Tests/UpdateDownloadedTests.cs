@@ -176,6 +176,30 @@ public class UpdateDownloadedTests : IDisposable
     }
 
     [Fact]
+    public void Scan_ReportsADirectoryWhoseMetadataFileCannotBeRead()
+    {
+        var broken = Path.Combine(root, "坏记录");
+        Directory.CreateDirectory(broken);
+        File.WriteAllText(Path.Combine(broken, "bbdown.json"), """{ "title": "没有来源字段" }""");
+        var output = new StringWriter();
+        var original = Console.Out;
+
+        try
+        {
+            Console.SetOut(output);
+            Assert.Empty(UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(root), new MyOption { MetadataExport = true }));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        // 整目录一个产物都不产生却什么都不说, 就只会被当成"莫名其妙被落下"
+        Assert.Contains("读不出来源", output.ToString());
+        Assert.Contains("坏记录", output.ToString());
+    }
+
+    [Fact]
     public void Scan_SinglePageDirectoryIsIgnoredUnlessSelectPageAllIsForced()
     {
         CreateBangumiDir("单P", 1);
