@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -231,6 +232,7 @@ internal static class UpdateDownloaded
         var failed = 0;
         var done = 0;
         var cancel = CallCancel.Token;
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             for (var index = 0; index < found.Count; index++)
@@ -271,11 +273,13 @@ internal static class UpdateDownloaded
         {
             // 中断不是失败: 已追更的目录都已落盘, 剩下的一个都没被碰过
             Log($"已中断：追更完成 {done}/{found.Count} 个目录，剩余 {found.Count - done} 个未处理"
-                + "，重跑同一条 ud 即从断点继续");
+                + "，重跑同一条 ud 即从断点继续"
+                + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
             throw;
         }
 
-        Log($"追更完成：成功 {found.Count - failed}，失败 {failed}");
+        Log($"追更完成：共 {found.Count} 个目录，成功 {found.Count - failed}，失败 {failed}"
+            + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
         if (failed > 0)
             throw new InvalidOperationException($"追更完成，其中 {failed}/{found.Count} 个目录失败；详情见前面的失败记录");
     }

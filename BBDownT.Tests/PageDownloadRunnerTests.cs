@@ -124,8 +124,10 @@ public class PageDownloadRunnerTests
             "log:停顿2秒...", "delay:2000", "log:开始解析P1: 10... (1 of 2)",
             "check:10:1", "log:P1已下载过, 跳过下载...",
             "log:停顿2秒...", "delay:2000", "log:开始解析P2: 10... (2 of 2)",
-            "check:10:2", "download:2", "archive:10:2", "log:任务完成"
-        }, events);
+            "check:10:2", "download:2", "archive:10:2"
+        }, events.GetRange(0, events.Count - 1));
+        // 归档跳过的集与真正下载成功的集在收尾汇报里分开计
+        Assert.StartsWith("log:任务完成：共 2 个分P，成功 1，失败 0，跳过 1，耗时 ", events[^1]);
     }
 
     [Theory]
@@ -181,8 +183,9 @@ public class PageDownloadRunnerTests
         {
             "开始解析P1: 10... (1 of 2)", "download:1", "P1 下载失败",
             "开始解析P2: 10... (2 of 2)", "download:2"
-        }, events);
-        Assert.DoesNotContain("任务完成", events);
+        }, events.GetRange(0, 5));
+        // 有分P失败时收尾写"任务结束"而不是"任务完成", 免得整段输出看起来像全跑通了
+        Assert.StartsWith("任务结束：共 2 个分P，成功 1，失败 1，跳过 0，耗时 ", events[^1]);
     }
 
     [Fact]
@@ -244,7 +247,8 @@ public class PageDownloadRunnerTests
 
         await runner.RunAsync([], true, 10, _ => throw new Exception("No page downloads"));
 
-        Assert.Equal(new[] { "任务完成" }, logs);
+        var line = Assert.Single(logs);
+        Assert.StartsWith("任务完成：共 0 个分P，成功 0，失败 0，跳过 0，耗时 ", line);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,10 @@ internal sealed class PageDownloadRunner(
         var failedPages = new List<string>();
         var failedDebugSections = new List<string>();
         var done = 0;
+        // done 只代表"跑完并拿到了结果", 抛异常的分P不计入, 所以成功数要单列一个计数器
+        var succeeded = 0;
+        var skipped = 0;
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             foreach (var page in pages)
@@ -53,6 +58,7 @@ internal sealed class PageDownloadRunner(
                     || (legacySinglePageAids.Contains(page.aid) && isArchived(page.aid))))
                 {
                     log($"P{page.index}已下载过, 跳过下载...");
+                    skipped++;
                     continue;
                 }
 
@@ -80,23 +86,30 @@ internal sealed class PageDownloadRunner(
 
                 if (saveArchives && outcome.ShouldArchive())
                     archive(archiveKey);
+                succeeded++;
             }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             // 中断不是失败: 已完成的分P已写归档, 重跑同一条命令会跳过它们, 剩下的从断点继续
             log($"已中断：完成 {done}/{pages.Count} 个分P，剩余 {pages.Count - done} 个未开始"
-                + "，已下载的分片与临时文件都保留，重跑同一条命令即从断点继续");
+                + "，已下载的分片与临时文件都保留，重跑同一条命令即从断点继续"
+                + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
             throw;
         }
+
+        stopwatch.Stop();
+        // 收尾必须在抛异常之前打完: 顶层用 Environment.Exit, 会跳过所有 finally。
+        // 有分P失败时不写"完成", 免得整段输出看起来像全跑通了。
+        log($"{(failedPages.Count > 0 ? "任务结束" : "任务完成")}：共 {pages.Count} 个分P，成功 {succeeded}"
+            + $"，失败 {failedPages.Count}，跳过 {skipped}"
+            + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
 
         // 仍要让调用方(与退出码)知道有分P没跑完, 批量任务不会把部分失败当成功。
         if (failedPages.Count > 0)
             throw new PageFailuresException(
                 $"共{failedPages.Count}个分P下载失败: {string.Join(", ", failedPages)}",
                 failedDebugSections.Where(section => section.Length > 0).ToList());
-
-        log("任务完成");
     }
 
     private static string FormatStageDebugLines(int pageIndex, string debugLines) =>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -62,6 +63,7 @@ internal static class SpaceBatchDownload
         var failed = 0;
         var done = 0;
         var cancel = CallCancel.Token;
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             for (var index = 0; index < urls.Count; index++)
@@ -90,11 +92,13 @@ internal static class SpaceBatchDownload
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             Logger.Log($"已中断：投稿完成 {done}/{urls.Count} 条，剩余 {urls.Count - done} 条未开始"
-                + "，重跑同一条命令即从断点继续（已下载的URL不会重复下载）");
+                + "，重跑同一条命令即从断点继续（已下载的URL不会重复下载）"
+                + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
             throw;
         }
 
-        Logger.Log($"批量处理完成：成功 {urls.Count - failed}，失败 {failed}");
+        Logger.Log($"批量处理完成：共 {urls.Count} 条，成功 {urls.Count - failed}，失败 {failed}"
+            + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
         if (failed > 0)
             throw new InvalidOperationException($"投稿批量处理完成，其中 {failed}/{urls.Count} 项失败；详情见前面的失败记录");
     }
