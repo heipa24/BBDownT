@@ -6,6 +6,29 @@ namespace BBDownT.Tests;
 public class PageDownloadRunnerTests
 {
     [Fact]
+    public async Task CtrlCStopsTheRemainingPagesAndReportsTheBreakpoint()
+    {
+        var pages = Pages(3);
+        var archived = new List<string>();
+        var log = new List<string>();
+        using var cancel = new CancellationTokenSource();
+        var runner = new PageDownloadRunner(_ => false, key => archived.Add(key),
+            _ => Task.CompletedTask, message => log.Add(message));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(pages, true, 0, page =>
+        {
+            if (page.cid == "1") return Task.FromResult(DownloadPageOutcome.Completed);
+            // 第二集刚开始就按下 Ctrl+C
+            cancel.Cancel();
+            throw new OperationCanceledException();
+        }, pages, cancel.Token));
+
+        // 第一集的归档照常写入: 重跑时它会直接被跳过
+        Assert.Equal(new[] { "10:1" }, archived);
+        Assert.Contains(log, line => line.Contains("已中断：完成 1/3 个分P"));
+    }
+
+    [Fact]
     public async Task SameAidDifferentCidsAreDownloadedAndArchivedIndividually()
     {
         var pages = Pages(3);

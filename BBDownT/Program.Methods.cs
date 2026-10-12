@@ -307,25 +307,37 @@ internal partial class Program
         var pagesCount = vInfo.PagesInfo.Count;
         var written = 0;
         var skipped = 0;
-        foreach (var p in pages)
+        var cancel = CallCancel.Token;
+        try
         {
-            try
+            foreach (var p in pages)
             {
-                if (await ExportOnePageSidecar(myOption, vInfo, p, pagesCount, savePathFormat, input, apiType,
-                        lang, downloadCover, readProbe, fetchPoints, saveSubtitles))
-                    written++;
-                else
+                cancel.ThrowIfCancellationRequested();
+                try
+                {
+                    if (await ExportOnePageSidecar(myOption, vInfo, p, pagesCount, savePathFormat, input, apiType,
+                            lang, downloadCover, readProbe, fetchPoints, saveSubtitles))
+                        written++;
+                    else
+                        skipped++;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
                     skipped++;
+                    LogWarn($"导出 P{p.index} 的外挂元数据失败: {ex.Message}");
+                }
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                skipped++;
-                LogWarn($"导出 P{p.index} 的外挂元数据失败: {ex.Message}");
-            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // 每个 sidecar 都是单独一次原子写: 已写出的都在盘上, 未写的重跑即可
+            Log($"已中断：已写出 {written} 个 sidecar，剩余 {pages.Count - written - skipped} 个未导出"
+                + "，重跑同一条 --export-metadata 即从断点继续");
+            throw;
         }
         Log($"外挂元数据导出完成：写出 {written} 个 sidecar, 跳过 {skipped} 个 (未改动任何视频文件)");
     }

@@ -51,17 +51,10 @@ partial class Program
 
     private static void Console_CancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
-        // --apply-metadata 这类能安全收尾的任务自己接管第一次 Ctrl+C; 第二次仍走下面的硬退。
+        // 长任务自己接管第一次 Ctrl+C; 第二次仍走下面的硬退。
         if (InterruptGate.DeferToOwner(e)) return;
         LogWarn("Force Exit...");
-        try
-        {
-            Console.ResetColor();
-            Console.CursorVisible = true;
-            if (!OperatingSystem.IsWindows())
-                System.Diagnostics.Process.Start("stty", "echo");
-        }
-        catch { }
+        ConsoleState.Restore();
         Environment.Exit(0);
     }
 
@@ -690,7 +683,7 @@ partial class Program
 
         var runner = new PageDownloadRunner(
             CheckAidFromFile, SaveAidToFile,
-            milliseconds => Task.Delay(milliseconds), message => Log(message));
+            milliseconds => Task.Delay(milliseconds, CallCancel.Token), message => Log(message));
 
         var useAidArchive = AudioLanguageSelection.UseAidArchive(myOption);
         if (myOption.SaveArchivesToFile && !useAidArchive)
@@ -1054,6 +1047,8 @@ partial class Program
                     subtitleInfo, myOption.AudioOnly, myOption.VideoOnly, p.points, p.pubTime, myOption.SimplyMux, isHevc));
                 if (!muxed)
                 {
+                    // ffmpeg 是被 Ctrl+C 掐断的: 原文件没动、输入分片都在, 这不是"合并失败"
+                    CallCancel.Token.ThrowIfCancellationRequested();
                     LogError("合并失败"); return DownloadPageOutcome.Failed;
                 }
                 Log("清理临时文件...");
@@ -1148,6 +1143,8 @@ partial class Program
                     subtitleInfo, myOption.AudioOnly, myOption.VideoOnly, p.points, p.pubTime, myOption.SimplyMux));
                 if (!muxed)
                 {
+                    // ffmpeg 是被 Ctrl+C 掐断的: 原文件没动、输入分片都在, 这不是"合并失败"
+                    CallCancel.Token.ThrowIfCancellationRequested();
                     LogError("合并失败"); return DownloadPageOutcome.Failed;
                 }
                 Log("清理临时文件...");
@@ -1177,7 +1174,12 @@ partial class Program
             }
             return DownloadPageOutcome.Completed;
         }
-        catch (Exception ex) when (ex is not AudioLanguageUnavailableException)
+        catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
+        {
+            // Ctrl+C 不是"这一页失败了": 不能退避后重下, 直接交给顶层收尾
+            throw;
+        }
+        catch (Exception ex) when (ex is not AudioLanguageUnavailableException && !CallCancel.Token.IsCancellationRequested)
         {
             var decision = DecidePageRetry(ex, retryCount, transientRetryCount);
             if (NetworkRetry.IsTransientNetworkError(ex)) transientRetryCount = decision.Attempt;
@@ -1186,7 +1188,7 @@ partial class Program
             LogDebug("{0}", ex.ToString());
             if (!decision.ShouldRetry) throw;
             LogWarn($"下载出现异常, 第{decision.Attempt}次重试将在{decision.DelayMilliseconds / 1000}秒后开始(已下载分片会续传)...");
-            await Task.Delay(decision.DelayMilliseconds);
+            await Task.Delay(decision.DelayMilliseconds, CallCancel.Token);
             goto downloadPage;
         }
     }
@@ -1485,6 +1487,9 @@ partial class Program
     /// </summary>
     internal static async Task RunWithFailureReportingAsync(Func<Task> work)
     {
+        // 根命令下载与追更/批量子命令共用这个入口, 于是整条任务链路都在同一个闸门里:
+        // 第一次 Ctrl+C 由各处协作收尾, 第二次仍旧走 CancelKeyPress 的硬退。
+        InterruptGate.Begin();
         try
         {
             await work();
@@ -1494,6 +1499,8 @@ partial class Program
             // Ctrl+C 收尾: 不是故障, 不刷红, 退出码沿用 shell 的 128+SIGINT 约定。
             // 只认闸门真正被按过的取消: 网络超时也常以 OperationCanceledException 冒上来, 那些仍走红色失败路径。
             LogWarn("已按 Ctrl+C 中断，未完成的部分见上面的汇总。");
+            // Environment.Exit 跳过所有 finally, 控制台状态只能在这里自己收拾
+            ConsoleState.Restore();
             Environment.Exit(130);
         }
         catch (Exception e)
@@ -1506,6 +1513,10 @@ partial class Program
             Console.WriteLine();
             Thread.Sleep(1);
             Environment.Exit(1);
+        }
+        finally
+        {
+            InterruptGate.End();
         }
     }
 

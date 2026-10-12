@@ -161,6 +161,59 @@ public class NetworkRetryTests
     }
 
     [Fact]
+    public async Task CancellationEscapesTheRetryLoopInsteadOfBeingRetried()
+    {
+        // Ctrl+C 掐断正在飞的请求, 抛出的正是 TaskCanceledException —— 与 HttpClient 超时同类型。
+        // 靠 token 而不是异常类型区分, 否则一次中断会被当成网络抖动重下整轮。
+        using var cancel = new CancellationTokenSource();
+        var attempts = 0;
+
+        await Assert.ThrowsAsync<TaskCanceledException>(() => NetworkRetry.RunWithNetworkRetryAsync(
+            () =>
+            {
+                attempts++;
+                cancel.Cancel();
+                throw new TaskCanceledException("请求已取消", new TimeoutException());
+            },
+            _ =>
+            {
+                Assert.Fail("取消之后不该退避重试");
+                return Task.CompletedTask;
+            },
+            "获取网页内容",
+            cancel: cancel.Token));
+
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task CancellationCutsTheBackoffSleepShort()
+    {
+        using var cancel = new CancellationTokenSource();
+        var attempts = 0;
+        var sleeping = new TaskCompletionSource();
+
+        // WaitAsync 被掐断时抛的是 TaskCanceledException(派生自 OCE), 断言按基类收
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => NetworkRetry.RunWithNetworkRetryAsync(
+            () =>
+            {
+                attempts++;
+                if (attempts == 1)
+                {
+                    // 已经在退避途中才按下的 Ctrl+C
+                    Task.Delay(10).ContinueWith(_ => cancel.Cancel());
+                    throw new HttpRequestException("不知道这样的主机。");
+                }
+                return Task.FromResult("ok");
+            },
+            _ => sleeping.Task,
+            "获取网页内容",
+            cancel: cancel.Token));
+
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public void DescribeRootCause_ReportsInnermostType()
     {
         var wrapped = new Exception("分片 70 下载失败",

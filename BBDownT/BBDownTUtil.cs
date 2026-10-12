@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Logger;
 using static BBDownT.Core.Util.HTTPUtil;
@@ -273,6 +274,9 @@ static partial class BBDownTUtil
             using var outputStream = File.Create(staged);
             foreach (var inputFilePath in files)
             {
+                // 合并是纯本地顺序写, 几百个分段能跑上分钟级: Ctrl+C 要在这里也停手。
+                // 半截的暂存文件由 MediaOutput 丢弃, 输入分段一个不动, 重跑重新合并。
+                CallCancel.Token.ThrowIfCancellationRequested();
                 using var inputStream = File.OpenRead(inputFilePath);
                 inputStream.CopyTo(outputStream);
             }

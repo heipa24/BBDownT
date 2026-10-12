@@ -87,6 +87,11 @@ JNrRuoEUXpabUzGB8QIDAQAB
 
             Log("Cookie刷新成功");
         }
+        // Ctrl+C 不是"刷新失败": 别把它降级成一句警告然后继续往下跑
+        catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             LogWarn(FormatRefreshFailureMessage(ex));
@@ -161,7 +166,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
     private static async Task<CookieRefreshState> GetCookieRefreshStateAsync(string cookieHeader)
     {
         using var request = CreateRequest(HttpMethod.Get, CookieInfoUrl, cookieHeader);
-        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token);
         response.EnsureSuccessStatusCode();
 
         return ParseCookieRefreshState(await response.Content.ReadAsStringAsync());
@@ -191,7 +196,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
     private static async Task<string> GetRefreshCsrfAsync(string cookieHeader, long timestamp)
     {
         using var request = CreateRequest(HttpMethod.Get, CorrespondUrlPrefix + GenerateCorrespondPath(timestamp), WithCookieValue(cookieHeader, "buvid3", Guid.NewGuid().ToString()));
-        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new InvalidOperationException("correspondPath过期或错误");
@@ -219,7 +224,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
             ["source"] = "main_web"
         });
 
-        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token);
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
@@ -263,7 +268,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
             ["refresh_token"] = oldRefreshToken
         });
 
-        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token);
         response.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

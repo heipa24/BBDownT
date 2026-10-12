@@ -25,7 +25,7 @@ internal static class BBDownTLoginUtil
         request.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com/");
         request.Headers.CacheControl = CacheControlHeaderValue.Parse("no-cache");
 
-        using var response = (await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead)).EnsureSuccessStatusCode();
+        using var response = (await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token)).EnsureSuccessStatusCode();
         var responseBody = await response.Content.ReadAsStringAsync();
         var setCookieHeaders = response.Headers.TryGetValues("Set-Cookie", out var values)
             ? values.ToArray()
@@ -36,6 +36,8 @@ internal static class BBDownTLoginUtil
     public static async Task LoginWEB(LoginQr qr)
     {
         string? qrImagePath = null;
+        // 扫码等待会长达到二维码过期(约两分钟): 这期间 Ctrl+C 该立刻收手并清掉临时图片
+        var cancel = InterruptGate.Begin();
         try
         {
             AuthenticatedWebProfileStore.Configure(Program.APP_DIR);
@@ -52,7 +54,8 @@ internal static class BBDownTLoginUtil
 
             while (true)
             {
-                await Task.Delay(1000);
+                cancel.ThrowIfCancellationRequested();
+                await Task.Delay(1000, cancel);
                 var loginStatus = await GetLoginStatusAsync(qrcodeKey);
                 string w = loginStatus.ResponseBody;
                 int code = JsonDocument.Parse(w).RootElement.GetProperty("data").GetProperty("code").GetInt32();
@@ -93,20 +96,28 @@ internal static class BBDownTLoginUtil
                 }
             }
         }
+        // 中断不是登录失败: 不写 Cookie、不刷红, 收尾照常删临时二维码
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            LogWarn("已按 Ctrl+C 取消登录，未写入任何 Cookie。");
+        }
         catch (Exception e) { LogError(e.Message); }
-        finally { DeleteQrImage(qrImagePath); }
+        finally { InterruptGate.End(); DeleteQrImage(qrImagePath); }
+        ExitIfInterrupted();
     }
 
     public static async Task LoginTV(LoginQr qr)
     {
         string? qrImagePath = null;
+        var cancel = InterruptGate.Begin();
         try
         {
             string loginUrl = "https://passport.snm0516.aisee.tv/x/passport-tv-login/qrcode/auth_code";
             string pollUrl = "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll";
             var parms = GetTVLoginParms();
             Log("获取登录地址...");
-            byte[] responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(loginUrl, new FormUrlEncodedContent(parms.ToDictionary()))).Content.ReadAsByteArrayAsync();
+            byte[] responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(loginUrl,
+                new FormUrlEncodedContent(parms.ToDictionary()), cancel)).Content.ReadAsByteArrayAsync();
             string web = Encoding.UTF8.GetString(responseArray);
             string url = JsonDocument.Parse(web).RootElement.GetProperty("data").GetProperty("url").ToString();
             string authCode = JsonDocument.Parse(web).RootElement.GetProperty("data").GetProperty("auth_code").ToString();
@@ -119,8 +130,10 @@ internal static class BBDownTLoginUtil
             parms.Add("sign", GetSign(ToQueryString(parms)));
             while (true)
             {
-                await Task.Delay(1000);
-                responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(pollUrl, new FormUrlEncodedContent(parms.ToDictionary()))).Content.ReadAsByteArrayAsync();
+                cancel.ThrowIfCancellationRequested();
+                await Task.Delay(1000, cancel);
+                responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(pollUrl,
+                    new FormUrlEncodedContent(parms.ToDictionary()), cancel)).Content.ReadAsByteArrayAsync();
                 web = Encoding.UTF8.GetString(responseArray);
                 string code = JsonDocument.Parse(web).RootElement.GetProperty("code").ToString();
                 if (code == "86038")
@@ -142,8 +155,25 @@ internal static class BBDownTLoginUtil
                 }
             }
         }
+        // 中断不是登录失败: 不写 Cookie、不刷红, 收尾照常删临时二维码
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            LogWarn("已按 Ctrl+C 取消登录，未写入任何 Cookie。");
+        }
         catch (Exception e) { LogError(e.Message); }
-        finally { DeleteQrImage(qrImagePath); }
+        finally { InterruptGate.End(); DeleteQrImage(qrImagePath); }
+        ExitIfInterrupted();
+    }
+
+    /// <summary>
+    /// 扫码被 Ctrl+C 取消时沿用 shell 的 128+SIGINT 约定退出。
+    /// 放在 finally 之后: 临时二维码图片必须先删掉, Environment.Exit 会跳过所有收尾。
+    /// </summary>
+    private static void ExitIfInterrupted()
+    {
+        if (!InterruptGate.WasRequested) return;
+        ConsoleState.Restore();
+        Environment.Exit(130);
     }
 
     private static QRCodeData CreateQrCodeData(string url) =>

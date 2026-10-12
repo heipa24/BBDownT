@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using BBDownT.Core;
+using BBDownT.Core.Util;
 
 namespace BBDownT;
 
@@ -57,27 +58,40 @@ internal static class SpaceBatchDownload
         // fall back to an in-memory list when export/read/validation fails.
         var urls = ParseUrls(await File.ReadAllLinesAsync(path));
         var workDir = Path.GetFullPath(Environment.CurrentDirectory);
-        var wait = delay ?? (milliseconds => Task.Delay(milliseconds));
+        var wait = delay ?? (milliseconds => Task.Delay(milliseconds, CallCancel.Token));
         var failed = 0;
-        for (var index = 0; index < urls.Count; index++)
+        var done = 0;
+        var cancel = CallCancel.Token;
+        try
         {
-            if (index > 0 && option.DelayPerVideo > 0)
-                await wait(checked(option.DelayPerVideo * 1000));
+            for (var index = 0; index < urls.Count; index++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (index > 0 && option.DelayPerVideo > 0)
+                    await wait(checked(option.DelayPerVideo * 1000));
 
-            Logger.Log($"投稿 {index + 1}/{urls.Count}：{urls[index]}");
-            try
-            {
-                await downloadVideo(option.ForBatchVideo(urls[index], workDir));
+                Logger.Log($"投稿 {index + 1}/{urls.Count}：{urls[index]}");
+                try
+                {
+                    await downloadVideo(option.ForBatchVideo(urls[index], workDir));
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception error)
+                {
+                    failed++;
+                    Logger.LogError($"投稿下载失败 {urls[index]}：{(Config.DEBUG_LOG ? error.ToString() : error.Message)}");
+                }
+                done++;
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                failed++;
-                Logger.LogError($"投稿下载失败 {urls[index]}：{(Config.DEBUG_LOG ? error.ToString() : error.Message)}");
-            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            Logger.Log($"已中断：投稿完成 {done}/{urls.Count} 条，剩余 {urls.Count - done} 条未开始"
+                + "，重跑同一条命令即从断点继续（已下载的URL不会重复下载）");
+            throw;
         }
 
         Logger.Log($"批量处理完成：成功 {urls.Count - failed}，失败 {failed}");

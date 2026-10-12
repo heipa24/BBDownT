@@ -9,6 +9,7 @@ using static BBDownT.Core.Util.SubUtil;
 using static BBDownT.Core.Logger;
 using System.IO;
 using BBDownT.Core;
+using BBDownT.Core.Util;
 using System.Runtime.InteropServices;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
 
@@ -142,7 +143,7 @@ static partial class BBDownTMuxer
         }
         args.AddRange(["-new", "--", outPath]);
         LogDebug("mp4box命令: {0}", FormatCommandForLog(args));
-        return RunExe(MP4BOX, args, MP4BOX != "mp4box");
+        return RunExe(MP4BOX, args, MP4BOX != "mp4box", CallCancel.Token);
     }
 
     public static int MuxAV(bool useMp4box, string bvid, string videoPath, string audioPath, List<AudioMaterial> audioMaterial, string outPath, string desc = "", string title = "", string author = "", string episodeId = "", string pic = "", string lang = "", List<Subtitle>? subs = null, bool audioOnly = false, bool videoOnly = false, List<ViewPoint>? points = null, long pubTime = 0, bool simplyMux = false, bool isHevc = false)
@@ -232,7 +233,7 @@ static partial class BBDownTMuxer
         args.AddRange(["-movflags", "faststart", "-strict", "unofficial", "-strict", "-2", "-f", "mp4", "--", outPath]);
 
         LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
-        return RunExe(FFMPEG, args, FFMPEG != "ffmpeg");
+        return RunExe(FFMPEG, args, FFMPEG != "ffmpeg", CallCancel.Token);
     }
 
     /// <summary>
@@ -389,6 +390,6 @@ static partial class BBDownTMuxer
     {
         List<string> args = [.. FfmpegLogArgs(), "-y", "-i", input, "-map", "0", "-c", "copy", "-f", "mpegts", "-bsf:v", "h264_mp4toannexb", output];
         LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
-        return RunExe(FFMPEG, args, FFMPEG != "ffmpeg");
+        return RunExe(FFMPEG, args, FFMPEG != "ffmpeg", CallCancel.Token);
     }
 }

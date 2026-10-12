@@ -54,6 +54,42 @@ public class MultiThreadDownloadTests
         Assert.Equal("OLD!", File.ReadAllText(destination));
     }
 
+    [Fact]
+    public async Task ClipFanOutReportsCancellationInsteadOfAClipFailure()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.Write("track.mp4", "OLD!");
+        var clip = files.FilePath("00000_track.vclip");
+        var validator = files.FilePath("00000_track.vclip.resume");
+        // 半截分片加校验器: 中断之后它们必须原样留着, 重跑从这里续传
+        File.WriteAllText(clip, "AB");
+        await new DownloadResumeValidator("\"v1\"", null).SaveAsync(validator);
+        using var client = new HttpClient(new Handler(request =>
+        {
+            if (request.Headers.Range is null)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("ABCD"u8.ToArray()) };
+            InterruptGate.RequestStop();
+            throw new OperationCanceledException();
+        }));
+
+        InterruptGate.Begin();
+        try
+        {
+            // 取消不该被塞进 clipFailures 变成"分片下载失败(已重试5次)", 那会让人以为要重下一遍
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                BBDownTDownloadUtil.MultiThreadDownloadFileAsync(
+                    "https://cdn.test/track.mp4", destination, new(), client, _ => Task.CompletedTask));
+        }
+        finally
+        {
+            InterruptGate.End();
+        }
+
+        Assert.Equal("AB", File.ReadAllText(clip));
+        Assert.True(File.Exists(validator));
+        Assert.Equal("OLD!", File.ReadAllText(destination));
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,

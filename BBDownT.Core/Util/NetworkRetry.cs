@@ -88,26 +88,32 @@ internal static class NetworkRetry
     }
 
     internal static Task RunWithNetworkRetryAsync(
-        Func<Task> operation, Func<int, Task> delay, string what, Action<string>? onRetry = null) =>
+        Func<Task> operation, Func<int, Task> delay, string what, Action<string>? onRetry = null,
+        CancellationToken cancel = default) =>
         RunAsync(
             async () => { await operation(); return (object?)null; },
             delay, NetworkMaxAttempts, NetworkBaseDelayMilliseconds, NetworkMaxDelayMilliseconds,
-            IsTransientNetworkError, what, onRetry);
+            IsTransientNetworkError, what, onRetry, cancel);
 
     internal static Task<TResponse> RunWithNetworkRetryAsync<TResponse>(
-        Func<Task<TResponse>> operation, Func<int, Task> delay, string what, Action<string>? onRetry = null) =>
+        Func<Task<TResponse>> operation, Func<int, Task> delay, string what, Action<string>? onRetry = null,
+        CancellationToken cancel = default) =>
         RunAsync(operation, delay, NetworkMaxAttempts, NetworkBaseDelayMilliseconds, NetworkMaxDelayMilliseconds,
-            IsTransientNetworkError, what, onRetry);
+            IsTransientNetworkError, what, onRetry, cancel);
 
     internal static Task RunWithDownloadRetryAsync(
-        Func<Task> operation, Func<int, Task> delay, int maxAttempts, string what, Action<string>? onRetry = null) =>
+        Func<Task> operation, Func<int, Task> delay, int maxAttempts, string what, Action<string>? onRetry = null,
+        CancellationToken cancel = default) =>
         RunAsync(
             async () => { await operation(); return (object?)null; },
             delay, maxAttempts, DownloadBaseDelayMilliseconds, DownloadMaxDelayMilliseconds,
-            error => !IsTerminalDownloadError(error), what, onRetry);
+            error => !IsTerminalDownloadError(error), what, onRetry, cancel);
 
     /// <summary>
     /// 预算耗尽或遇到终止型错误时原样抛出, 保留异常类型与堆栈, 由调用方补充业务上下文。
+    ///
+    /// 取消优先于重试: 用户按 Ctrl+C 抛出的 TaskCanceledException 在类型上与 HttpClient 超时一模一样
+    /// (IsNetworkError 的映射不能改, 见 NetworkRetryTests 钉住的用例), 所以只靠 token 判定"这是不是人按的"。
     /// </summary>
     private static async Task<TResponse> RunAsync<TResponse>(
         Func<Task<TResponse>> operation,
@@ -117,18 +123,26 @@ internal static class NetworkRetry
         int maxDelayMilliseconds,
         Func<Exception, bool> isRetryable,
         string what,
-        Action<string>? onRetry)
+        Action<string>? onRetry,
+        CancellationToken cancel = default)
     {
+        // 调用方没显式给 token 时接环境式取消源(宿主的中断闸门)
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
+
         for (var attempt = 1; ; attempt++)
         {
+            cancel.ThrowIfCancellationRequested();
             try
             {
                 return await operation();
             }
-            catch (Exception error) when (attempt < maxAttempts && isRetryable(error))
+            catch (Exception error) when (attempt < maxAttempts && isRetryable(error) && !cancel.IsCancellationRequested)
             {
                 onRetry?.Invoke($"{what}(第{attempt}/{maxAttempts}次尝试失败): {DescribeRootCause(error)}");
-                await delay(GetBackoffMilliseconds(attempt, baseDelayMilliseconds, maxDelayMilliseconds));
+                var backoff = delay(GetBackoffMilliseconds(attempt, baseDelayMilliseconds, maxDelayMilliseconds));
+                // 退避睡眠也要能被掐断, 否则中断得干等最长一轮退避
+                if (cancel.CanBeCanceled) await backoff.WaitAsync(cancel);
+                else await backoff;
             }
         }
     }

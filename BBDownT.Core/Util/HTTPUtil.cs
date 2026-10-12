@@ -21,11 +21,12 @@ public static class HTTPUtil
 
     // 幂等请求的发送与重试等待。单元测试整体替换后即可统计重试次数,
     // 既不必真的联网, 也不用睡满退避时间。
+    // token 来自 CallCancel: 没接中断闸门时是 None, 行为与原来一致。
     internal static Func<HttpRequestMessage, Task<HttpResponseMessage>> SendTransport { get; set; } =
-        static request => AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        static request => AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token);
 
     internal static Func<int, Task> SendRetryDelay { get; set; } =
-        static milliseconds => Task.Delay(milliseconds);
+        static milliseconds => Task.Delay(milliseconds, CallCancel.Token);
 
     private static readonly object UserAgentLock = new();
     private static readonly string[] AndroidDevices =
@@ -367,7 +368,7 @@ public static class HTTPUtil
             request.Headers.TryAddWithoutValidation("grpc-encoding", "gzip");
         }
 
-        using HttpResponseMessage response = await AppHttpClient.SendAsync(request);
+        using HttpResponseMessage response = await AppHttpClient.SendAsync(request, CallCancel.Token);
         byte[] bytes = await response.Content.ReadAsByteArrayAsync();
 
         return bytes;

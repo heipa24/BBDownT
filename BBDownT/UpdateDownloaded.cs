@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using BBDownT.Core;
+using BBDownT.Core.Util;
 using static BBDownT.Core.Logger;
 
 namespace BBDownT;
@@ -217,33 +218,47 @@ internal static class UpdateDownloaded
             return;
         }
 
-        var wait = delay ?? (milliseconds => Task.Delay(milliseconds));
+        var wait = delay ?? (milliseconds => Task.Delay(milliseconds, CallCancel.Token));
         var failed = 0;
-        for (var index = 0; index < found.Count; index++)
+        var done = 0;
+        var cancel = CallCancel.Token;
+        try
         {
-            if (index > 0 && parent.DelayPerVideo > 0) await wait(checked(parent.DelayPerVideo * 1000));
+            for (var index = 0; index < found.Count; index++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (index > 0 && parent.DelayPerVideo > 0) await wait(checked(parent.DelayPerVideo * 1000));
 
-            var metadata = found[index];
-            var scope = parent.JsonOnly
-                ? "仅更新 bbdown.json"
-                : IsArtifactOnlyUpdate(parent)
-                    ? $"已记载分P {string.Join(',', metadata.Pages.Select(p => p.Page))}"
-                    : "全集";
-            var danmaku = parent.JsonOnly ? "不涉及" : WillRefreshDanmaku(parent, metadata) ? "刷新" : "跳过";
-            Log($"追更 {index + 1}/{found.Count}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
-            try
-            {
-                await run(BuildChild(parent, metadata, targets.ExecDir));
+                var metadata = found[index];
+                var scope = parent.JsonOnly
+                    ? "仅更新 bbdown.json"
+                    : IsArtifactOnlyUpdate(parent)
+                        ? $"已记载分P {string.Join(',', metadata.Pages.Select(p => p.Page))}"
+                        : "全集";
+                var danmaku = parent.JsonOnly ? "不涉及" : WillRefreshDanmaku(parent, metadata) ? "刷新" : "跳过";
+                Log($"追更 {index + 1}/{found.Count}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
+                try
+                {
+                    await run(BuildChild(parent, metadata, targets.ExecDir));
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception failure)
+                {
+                    failed++;
+                    LogError($"追更失败 {metadata.Dir}: {(Config.DEBUG_LOG ? failure.ToString() : failure.Message)}");
+                }
+                done++;
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception failure)
-            {
-                failed++;
-                LogError($"追更失败 {metadata.Dir}: {(Config.DEBUG_LOG ? failure.ToString() : failure.Message)}");
-            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // 中断不是失败: 已追更的目录都已落盘, 剩下的一个都没被碰过
+            Log($"已中断：追更完成 {done}/{found.Count} 个目录，剩余 {found.Count - done} 个未处理"
+                + "，重跑同一条 ud 即从断点继续");
+            throw;
         }
 
         Log($"追更完成：成功 {found.Count - failed}，失败 {failed}");

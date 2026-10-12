@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Logger;
@@ -47,7 +48,8 @@ internal static class BBDownTDownloadUtil
     internal const int ClipMaxAttempts = 5;
     internal const int SingleFileMaxAttempts = 5;
 
-    private static readonly Func<int, Task> DefaultRetryDelay = milliseconds => Task.Delay(milliseconds);
+    private static readonly Func<int, Task> DefaultRetryDelay =
+        milliseconds => Task.Delay(milliseconds, CallCancel.Token);
 
     internal static async Task RangeDownloadToTmpAsync(
         int id,
@@ -57,8 +59,12 @@ internal static class BBDownTDownloadUtil
         long? toPosition,
         Action<int, long, long> onProgress,
         bool failOnRangeNotSupported = false,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        CancellationToken cancel = default)
     {
+        // 调用方没显式给 token 时接中断闸门: 生产链路不必把 token 一路传到底
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
+
         var validatorPath = tmpName + ".resume";
         // clipLength > 0 表示有界分片: 完成后仍保留校验器, 页面级重试才可能靠探活跳过已下载部分。
         // 单文件下载的 toPosition 为 null, 临时文件完成后会被整体改名, 校验器必须同步删除。
@@ -75,7 +81,7 @@ internal static class BBDownTDownloadUtil
         {
             // 完整分片仍要重新验证远端实体: 同名分片可能是另一档清晰度留下的, 直接拼进成品会损坏文件。
             // 上一段判断已保证此时一定有校验器; 校验不过即清空重下。
-            if (resumeValidator is not null && await IsRemoteClipUnchanged(url, fromPosition, resumeValidator, httpClient))
+            if (resumeValidator is not null && await IsRemoteClipUnchanged(url, fromPosition, resumeValidator, httpClient, cancel))
             {
                 onProgress(id, clipLength, clipLength);
                 return;
@@ -90,7 +96,8 @@ internal static class BBDownTDownloadUtil
         using var httpRequestMessage = BuildRangeRequest(url, downloadedBytes, toPosition,
             existingLength > 0 ? resumeValidator : null);
 
-        using var response = await (httpClient ?? AppHttpClient).SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await (httpClient ?? AppHttpClient)
+            .SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead, cancel);
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
             var remoteLength = response.Content.Headers.ContentRange?.Length;
@@ -143,7 +150,7 @@ internal static class BBDownTDownloadUtil
             await responseValidator.SaveAsync(validatorPath);
         }
 
-        using var stream = await response.Content.ReadAsStreamAsync();
+        using var stream = await response.Content.ReadAsStreamAsync(cancel);
         var totalBytes = downloadedBytes + (responseContentLength ?? long.MaxValue - downloadedBytes);
 
         const int blockSize = 1048576 / 4;
@@ -151,10 +158,12 @@ internal static class BBDownTDownloadUtil
 
         while (downloadedBytes < totalBytes)
         {
-            var recevied = await stream.ReadAsync(buffer);
+            // Ctrl+C 之后立刻停手: 已写入的字节与校验器都留在原地, 重跑从这里续传
+            cancel.ThrowIfCancellationRequested();
+            var recevied = await stream.ReadAsync(buffer, cancel);
             if (recevied == 0) break;
-            await fileStream.WriteAsync(buffer.AsMemory(0, recevied));
-            await fileStream.FlushAsync();
+            await fileStream.WriteAsync(buffer.AsMemory(0, recevied), cancel);
+            await fileStream.FlushAsync(cancel);
             downloadedBytes += recevied;
             onProgress(id, downloadedBytes - fromPosition, totalBytes);
         }
@@ -186,16 +195,22 @@ internal static class BBDownTDownloadUtil
         string url,
         long fromPosition,
         DownloadResumeValidator validator,
-        HttpClient? httpClient)
+        HttpClient? httpClient,
+        CancellationToken cancel)
     {
         try
         {
             using var probe = BuildRangeRequest(url, fromPosition, fromPosition, validator);
             using var response = await (httpClient ?? AppHttpClient)
-                .SendAsync(probe, HttpCompletionOption.ResponseHeadersRead);
+                .SendAsync(probe, HttpCompletionOption.ResponseHeadersRead, cancel);
             return response.StatusCode == HttpStatusCode.PartialContent
                 && validator.Matches(response)
                 && response.Content.Headers.ContentRange?.From == fromPosition;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Ctrl+C 让探活请求半途而废: 这不是"远端分片变了", 绝不能因此清空已下好的分片
+            throw;
         }
         catch (Exception ex) when (NetworkRetry.IsTransientNetworkError(ex))
         {
@@ -247,16 +262,17 @@ internal static class BBDownTDownloadUtil
         return declaredRangeLength;
     }
 
-    public static async Task DownloadFileAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null)
+    public static async Task DownloadFileAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null, CancellationToken cancel = default)
     {
         if (string.IsNullOrEmpty(url)) return;
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
         if (config.ForceHttp) url = ReplaceUrl(url);
         LogDebug("Start downloading: {0}", url);
         string desDir = Path.GetDirectoryName(path)!;
         if (!string.IsNullOrEmpty(desDir) && !Directory.Exists(desDir)) Directory.CreateDirectory(desDir);
         if (config.UseAria2c)
         {
-            var attempt = await TryDownloadWithAria2cAsync(url, path, config.Aria2cArgs);
+            var attempt = await TryDownloadWithAria2cAsync(url, path, config.Aria2cArgs, cancel);
             if (attempt.Succeeded)
             {
                 Console.WriteLine();
@@ -265,7 +281,7 @@ internal static class BBDownTDownloadUtil
             LogWarn($"aria2c 下载失败({attempt.ErrorMessage}), 自动切换为内置下载器重试...");
             try
             {
-                await DownloadFileCoreAsync(url, path, config, httpClient, retryDelay);
+                await DownloadFileCoreAsync(url, path, config, httpClient, retryDelay, cancel);
                 return;
             }
             catch (Exception ex)
@@ -274,16 +290,17 @@ internal static class BBDownTDownloadUtil
                     $"aria2c 下载失败({attempt.ErrorMessage}), 内置下载器重试后仍失败: {ex.Message}", ex);
             }
         }
-        await DownloadFileCoreAsync(url, path, config, httpClient, retryDelay);
+        await DownloadFileCoreAsync(url, path, config, httpClient, retryDelay, cancel);
     }
 
-    public static async Task<string[]> MultiThreadDownloadFileAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null)
+    public static async Task<string[]> MultiThreadDownloadFileAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null, CancellationToken cancel = default)
     {
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
         if (config.ForceHttp) url = ReplaceUrl(url);
         LogDebug("Start downloading: {0}", url);
         if (config.UseAria2c)
         {
-            var attempt = await TryDownloadWithAria2cAsync(url, path, config.Aria2cArgs);
+            var attempt = await TryDownloadWithAria2cAsync(url, path, config.Aria2cArgs, cancel);
             if (attempt.Succeeded)
             {
                 DeleteStaleClipFiles(path);
@@ -295,7 +312,7 @@ internal static class BBDownTDownloadUtil
         long fileSize;
         try
         {
-            fileSize = await GetFileSizeAsync(url, httpClient);
+            fileSize = await GetFileSizeAsync(url, httpClient, cancel);
         }
         catch (InvalidDataException ex)
         {
@@ -304,7 +321,7 @@ internal static class BBDownTDownloadUtil
             {
                 ForceHttp = false,
                 RelatedTask = config.RelatedTask
-            }, retryDelay: retryDelay);
+            }, retryDelay: retryDelay, cancel: cancel);
             DeleteStaleClipFiles(path);
             return [];
         }
@@ -324,33 +341,54 @@ internal static class BBDownTDownloadUtil
         using var progress = new ProgressBar(config.RelatedTask);
         progress.Report(0);
         ConcurrentDictionary<int, Exception> clipFailures = new();
-        await Parallel.ForEachAsync(allClips, async (clip, _) =>
+        var clipsDone = 0;
+        try
         {
-            // 已有分片耗尽预算: 不再启动新分片。继续在断链上让每个分片各自空转重试只会把整轮拖死。
-            if (!clipFailures.IsEmpty) return;
-            string tmp = clipPaths[clip.index];
-            try
-            {
-                await NetworkRetry.RunWithDownloadRetryAsync(
-                    () => RangeDownloadToTmpAsync(clip.index, url, tmp, clip.from, clip.to == -1 ? null : clip.to,
-                        (index, downloaded, _) =>
-                        {
-                            clipProgress[index] = downloaded;
-                            progress.Report((double)clipProgress.Values.Sum() / fileSize, clipProgress.Values.Sum());
-                        }, true, httpClient),
-                    retryDelay ?? DefaultRetryDelay, ClipMaxAttempts, $"下载分片 {clip.index}", message => LogWarn(message));
-            }
-            catch (NotSupportedException ex)
-            {
-                // 服务端忽略 Range: 重试只会得到同样的 200, 直接给出可照做的关闭多线程建议
-                clipFailures[clip.index] = new NotSupportedException(
-                    "服务器可能并不支持多线程下载, 请使用 --multi-thread false 关闭多线程", ex);
-            }
-            catch (Exception ex)
-            {
-                clipFailures[clip.index] = ex;
-            }
-        });
+            // 取消后不再为新分片起请求; 在跑的由 RangeDownloadToTmpAsync 掐断, 已下完的分片全部留在原地
+            await Parallel.ForEachAsync(allClips,
+                new ParallelOptions { CancellationToken = cancel },
+                async (clip, clipToken) =>
+                {
+                    // 已有分片耗尽预算: 不再启动新分片。继续在断链上让每个分片各自空转重试只会把整轮拖死。
+                    if (!clipFailures.IsEmpty) return;
+                    clipToken.ThrowIfCancellationRequested();
+                    string tmp = clipPaths[clip.index];
+                    try
+                    {
+                        await NetworkRetry.RunWithDownloadRetryAsync(
+                            () => RangeDownloadToTmpAsync(clip.index, url, tmp, clip.from, clip.to == -1 ? null : clip.to,
+                                (index, downloaded, _) =>
+                                {
+                                    clipProgress[index] = downloaded;
+                                    progress.Report((double)clipProgress.Values.Sum() / fileSize, clipProgress.Values.Sum());
+                                }, true, httpClient, clipToken),
+                            retryDelay ?? DefaultRetryDelay, ClipMaxAttempts, $"下载分片 {clip.index}", message => LogWarn(message),
+                            clipToken);
+                        Interlocked.Increment(ref clipsDone);
+                    }
+                    // Ctrl+C 不是"这个分片失败了": 塞进 clipFailures 会被当成下载错误汇报, 还会触发上面的降级提示
+                    catch (OperationCanceledException) when (clipToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (NotSupportedException ex)
+                    {
+                        // 服务端忽略 Range: 重试只会得到同样的 200, 直接给出可照做的关闭多线程建议
+                        clipFailures[clip.index] = new NotSupportedException(
+                            "服务器可能并不支持多线程下载, 请使用 --multi-thread false 关闭多线程", ex);
+                    }
+                    catch (Exception ex)
+                    {
+                        clipFailures[clip.index] = ex;
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            Console.WriteLine();
+            LogWarn($"已中断：分片 {clipsDone}/{total} 已完成，其余分片的断点与校验器都留在原地，重跑同一条命令即续传");
+            throw;
+        }
         if (!clipFailures.IsEmpty)
         {
             // 必须在返回分片清单之前抛出: 缺片的分片清单会让上层继续合并出损坏文件
@@ -396,14 +434,24 @@ internal static class BBDownTDownloadUtil
     /// <summary>
     /// 调用 aria2c 并校验产物。失败时清理半成品与 .aria2 控制文件,
     /// 避免下次 --continue=true 从损坏的断点续传(这正是 libz "incorrect header check" 的主要来源)。
+    ///
+    /// 用户中断不走清理: 半成品与控制文件正是 aria2 自己续传所需要的全部现场。
     /// </summary>
-    private static async Task<Aria2cAttempt> TryDownloadWithAria2cAsync(string url, string path, string extraArgs)
+    private static async Task<Aria2cAttempt> TryDownloadWithAria2cAsync(string url, string path, string extraArgs,
+        CancellationToken cancel = default)
     {
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
         try
         {
-            var exitCode = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, extraArgs);
+            var exitCode = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, extraArgs, cancel);
             EnsureAria2cDownloadSucceeded(exitCode, path);
             return new Aria2cAttempt(true, string.Empty);
+        }
+        // Ctrl+C 掐掉的进程退出码当然非 0, 但这不是"aria2 下载失败": 既不能删断点, 也不能降级成内置下载器
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            LogDebug("aria2c 已中断, 保留 {0} 与其 .aria2 控制文件以便下次续传", Path.GetFileName(path));
+            throw;
         }
         catch (Exception ex)
         {
@@ -416,8 +464,9 @@ internal static class BBDownTDownloadUtil
     /// <summary>
     /// 内置下载器实现: 下载到 .tmp 后原子替换目标文件, 失败重试 3 次。
     /// </summary>
-    private static async Task DownloadFileCoreAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null)
+    private static async Task DownloadFileCoreAsync(string url, string path, DownloadConfig config, HttpClient? httpClient = null, Func<int, Task>? retryDelay = null, CancellationToken cancel = default)
     {
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
         string desDir = Path.GetDirectoryName(path)!;
         string tmpName = Path.Combine(desDir, Path.GetFileNameWithoutExtension(path) + ".tmp");
         try
@@ -428,13 +477,14 @@ internal static class BBDownTDownloadUtil
                     using var progress = new ProgressBar(config.RelatedTask);
                     await RangeDownloadToTmpAsync(0, url, tmpName, 0, null,
                         (_, downloaded, total) => progress.Report((double)downloaded / total, downloaded),
-                        false, httpClient);
+                        false, httpClient, cancel);
                     File.Move(tmpName, path, true);
                 },
                 retryDelay ?? DefaultRetryDelay, SingleFileMaxAttempts, $"下载{Path.GetFileName(path)}",
-                message => LogWarn(message));
+                message => LogWarn(message), cancel);
         }
-        catch (Exception ex)
+        // 取消原样上抛: 包成"已重试N次仍失败"会骗过顶层的中断判定, 把 Ctrl+C 报成一次下载故障
+        catch (Exception ex) when (ex is not OperationCanceledException && !cancel.IsCancellationRequested)
         {
             throw new Exception(
                 $"已重试{SingleFileMaxAttempts}次仍失败: {NetworkRetry.DescribeRootCause(ex)}", ex);
@@ -540,15 +590,18 @@ internal static class BBDownTDownloadUtil
         return clips;
     }
 
-    private static async Task<long> GetFileSizeAsync(string url, HttpClient? httpClient = null)
+    private static async Task<long> GetFileSizeAsync(string url, HttpClient? httpClient = null,
+        CancellationToken cancel = default)
     {
+        if (!cancel.CanBeCanceled) cancel = CallCancel.Token;
         using var httpRequestMessage = new HttpRequestMessage();
         if (!url.Contains("platform=android_tv_yst") && !url.Contains("platform=android"))
             httpRequestMessage.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com");
         httpRequestMessage.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
         TryAddCookieHeader(httpRequestMessage, url);
         httpRequestMessage.RequestUri = new(url);
-        using var response = (await (httpClient ?? AppHttpClient).SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead)).EnsureSuccessStatusCode();
+        using var response = (await (httpClient ?? AppHttpClient)
+            .SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead, cancel)).EnsureSuccessStatusCode();
         return GetTotalFileSize(
             response.StatusCode,
             response.Content.Headers.ContentLength,

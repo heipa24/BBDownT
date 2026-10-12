@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using BBDownT.Core.Util;
 
@@ -12,11 +13,11 @@ static class BBDownTAria2c
 
     /// <summary>
     /// aria2c 调用入口。默认启动真实 aria2c 进程; 单元测试可整体替换为不启动进程的假实现。
-    /// 委托签名: (url, path, extraArgs) => 退出码
+    /// 委托签名: (url, path, extraArgs, cancel) => 退出码
     /// </summary>
-    internal static Func<string, string, string, Task<int>> DownloadRunner { get; set; } = RunAria2cProcessAsync;
+    internal static Func<string, string, string, CancellationToken, Task<int>> DownloadRunner { get; set; } = RunAria2cProcessAsync;
 
-    public static async Task<int> RunCommandCodeAsync(string command, string args)
+    public static async Task<int> RunCommandCodeAsync(string command, string args, CancellationToken cancel = default)
     {
         using Process p = new();
         p.StartInfo.UseShellExecute = false;
@@ -24,13 +25,29 @@ static class BBDownTAria2c
         p.StartInfo.FileName = command;
         p.StartInfo.Arguments = args;
         p.Start();
-        await p.WaitForExitAsync();
-        return p.ExitCode;
+        try
+        {
+            await p.WaitForExitAsync(cancel);
+            return p.ExitCode;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Ctrl+C 之后 aria2c 不会自己知道: 它挂在后台继续吃带宽, 并把断点留在半截状态。
+            // 杀掉整棵进程树(aria2c 会派生子线程/进程), 半成品与 .aria2 控制文件由调用方保留以便续传。
+            try
+            {
+                p.Kill(entireProcessTree: true);
+                p.WaitForExit();
+            }
+            catch { }
+            throw;
+        }
     }
 
-    public static Task<int> DownloadFileByAria2cAsync(string url, string path, string extraArgs)
+    public static Task<int> DownloadFileByAria2cAsync(string url, string path, string extraArgs,
+        CancellationToken cancel = default)
     {
-        return DownloadRunner(url, path, extraArgs);
+        return DownloadRunner(url, path, extraArgs, cancel.CanBeCanceled ? cancel : CallCancel.Token);
     }
 
     /// <summary>
@@ -54,8 +71,9 @@ static class BBDownTAria2c
         return $" --auto-file-renaming=false --download-result=hide --allow-overwrite=true --console-log-level=warn --summary-interval=0 --file-allocation=none --continue=true --max-tries=5 --retry-wait=3 --min-split-size=1M --disk-cache=64M --optimize-concurrent-downloads=true -x16 -s16 -j16 --http-accept-gzip=false{headerArgs} {extraArgs} \"{url}\" -d \"{Path.GetDirectoryName(path)}\" -o \"{Path.GetFileName(path)}\"";
     }
 
-    private static async Task<int> RunAria2cProcessAsync(string url, string path, string extraArgs)
+    private static async Task<int> RunAria2cProcessAsync(string url, string path, string extraArgs,
+        CancellationToken cancel)
     {
-        return await RunCommandCodeAsync(ARIA2C, BuildArguments(url, path, extraArgs));
+        return await RunCommandCodeAsync(ARIA2C, BuildArguments(url, path, extraArgs), cancel);
     }
 }

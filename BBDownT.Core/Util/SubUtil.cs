@@ -301,8 +301,13 @@ public static partial class SubUtil
             using var request = new HttpRequestMessage(HttpMethod.Get, api);
             ApplyWebRequestHeaders(request, api);
             request.Headers.TryAddWithoutValidation("Accept", "application/octet-stream");
-            using var response = (await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead)).EnsureSuccessStatusCode();
+            using var response = (await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token)).EnsureSuccessStatusCode();
             return ParseSubtitleWebResponse(await response.Content.ReadAsByteArrayAsync());
+        }
+        // 用户按了 Ctrl+C: 这不是"字幕接口失败", 别把它咽成一个降级继续跑
+        catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -316,7 +321,7 @@ public static partial class SubUtil
         using var request = new HttpRequestMessage(HttpMethod.Get, api);
         ApplyWebRequestHeaders(request, api);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        using var response = (await AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead)).EnsureSuccessStatusCode();
+        using var response = (await AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token)).EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync();
     }
 

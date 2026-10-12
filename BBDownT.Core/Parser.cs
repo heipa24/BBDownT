@@ -190,7 +190,8 @@ public static partial class Parser
         Func<bool>? rotateUserAgent = null)
     {
         ParsedResult parsedResult = new();
-        riskControlDelay ??= Task.Delay;
+        // 默认退避跟着闸门走: Ctrl+C 之后不该再睡满风控重试的等待
+        riskControlDelay ??= static milliseconds => Task.Delay(milliseconds, CallCancel.Token);
         rotateUserAgent ??= HTTPUtil.PrepareRiskControlRetry;
 
         Task<string> FetchPrimaryAsync(string requestedQn) =>

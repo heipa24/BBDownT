@@ -117,8 +117,36 @@ public class BBDownTApiServer
             Environment.Exit(1);
         }
         ConfigureApiToken(uriResult!, configuredApiToken);
-        EnsureQueueWorkerStarted();
-        app.Run(url);
+        // serve 是常驻进程: 第一次 Ctrl+C 停掉监听、掐掉在跑的任务、汇报队列剩余, 第二次仍旧走原来的硬退。
+        var cancel = InterruptGate.Begin();
+        try
+        {
+            // app.Run 会阻塞到进程退出, 这里让闸门替按键把它解除阻塞
+            using var stopOnInterrupt = cancel.Register(() => app.Lifetime.StopApplication());
+            EnsureQueueWorkerStarted();
+            app.Run(url);
+            if (!InterruptGate.WasRequested) return;
+            ReportInterruptAndExit();
+        }
+        finally
+        {
+            InterruptGate.End();
+        }
+    }
+
+    /// <summary>
+    /// 中断收尾: 在跑的任务已被各自的取消源掐断, 队列里没启动的原样留着。
+    /// Environment.Exit 会跳过所有 finally, 所以摘要必须在这之前打完。
+    /// </summary>
+    private void ReportInterruptAndExit()
+    {
+        var running = taskStore.GetRunningSnapshot().Count;
+        var pending = taskStore.GetPendingSnapshot().Count;
+        var finished = taskStore.GetFinishedSnapshot().Count;
+        Logger.Log($"服务端已中断：完成 {finished} 个，正在下载 {running} 个（已掐断），队列中未启动 {pending} 个");
+        Logger.Log("重启 serve 后重新提交这些链接即可, 已下载的分片与临时文件都保留, 会从断点续传");
+        ConsoleState.Restore();
+        Environment.Exit(130);
     }
 
     private bool TryEnqueueDownloadTask(ServeRequestOptions request, DownloadTask task)
@@ -145,9 +173,17 @@ public class BBDownTApiServer
 
     private async Task ProcessPendingTasksAsync()
     {
-        while (true)
+        var cancel = InterruptGate.Current;
+        while (!cancel.IsCancellationRequested)
         {
-            await pendingTaskSignal.WaitAsync();
+            try
+            {
+                await pendingTaskSignal.WaitAsync(cancel);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                break;
+            }
             if (!pendingTasks.TryDequeue(out var queuedTask))
             {
                 continue;
@@ -158,6 +194,11 @@ public class BBDownTApiServer
             {
                 var downloadTask = await AddDownloadTaskAsync(queuedTask);
                 _ = SendCallbackAsync(queuedTask.Request, downloadTask);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                Logger.LogWarn("服务端已按 Ctrl+C 中断，队列中剩余任务不再启动");
+                break;
             }
             catch (Exception e)
             {
@@ -446,6 +487,14 @@ public class BBDownTApiServer
             task.SetAid(aid);
             await Program.ExecuteWorkAsync(option, task);
             succeeded = true;
+        }
+        // Ctrl+C 掐掉的下载不算任务失败: 记成"已中断", 不刷红也不给回调发错误堆栈。
+        // 按过 Ctrl+C 之后冒上来的异常都属于收尾的一部分, 没必要当成故障报给用户。
+        catch (Exception e) when (InterruptGate.WasRequested)
+        {
+            Logger.LogDebug("服务端中断时的异常: {0}", e.ToString());
+            Logger.LogWarn($"{(string.IsNullOrEmpty(task.Aid) ? task.TaskId : task.Aid)} 已按 Ctrl+C 中断");
+            task.SetError("已按 Ctrl+C 中断");
         }
         catch (Exception e)
         {

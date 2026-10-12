@@ -11,6 +11,9 @@ internal static class MediaOutput
         destination = Path.GetFullPath(destination);
         var directory = Path.GetDirectoryName(destination)!;
         Directory.CreateDirectory(directory);
+        // 上一次被硬杀(走到 Environment.Exit, finally 跑不到)留下的半截暂存文件在这里收掉。
+        // 同一个目标文件在同一进程内只会有一个写者, 因此匹配该命名模式的旧文件必然是孤儿。
+        SweepStaleStaged(destination);
         var staged = StagedPathFor(destination);
         try
         {

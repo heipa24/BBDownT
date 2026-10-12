@@ -11,7 +11,7 @@ public class Aria2cFallbackTests
         var destination = files.FilePath("danmaku.xml");
         var original = BBDownTAria2c.DownloadRunner;
         var aria2Calls = 0;
-        BBDownTAria2c.DownloadRunner = (_, _, _) =>
+        BBDownTAria2c.DownloadRunner = (_, _, _, _) =>
         {
             aria2Calls++;
             return Task.FromResult(1);
@@ -38,12 +38,54 @@ public class Aria2cFallbackTests
     }
 
     [Fact]
+    public async Task DownloadFileAsync_KeepsAria2BreakpointWhenCtrlCInterruptsIt()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.FilePath("track.m4s");
+        var controlFile = files.FilePath("track.m4s.aria2");
+        var original = BBDownTAria2c.DownloadRunner;
+        var builtInCalls = 0;
+        BBDownTAria2c.DownloadRunner = (_, path, _, cancel) =>
+        {
+            // 模拟被掐断的 aria2: 半成品与控制文件都在, 退出码非 0
+            File.WriteAllBytes(path, new byte[4096]);
+            File.WriteAllText(path + ".aria2", "control");
+            cancel.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
+        };
+        using var client = new HttpClient(new Handler(_ =>
+        {
+            builtInCalls++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+        }));
+
+        InterruptGate.Begin();
+        try
+        {
+            InterruptGate.RequestStop();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => BBDownTDownloadUtil.DownloadFileAsync(
+                "https://cdn.test/track.m4s", destination,
+                new BBDownTDownloadUtil.DownloadConfig { UseAria2c = true }, client));
+        }
+        finally
+        {
+            InterruptGate.End();
+            BBDownTAria2c.DownloadRunner = original;
+        }
+
+        // 断点是续传的唯一依据: 既不能删, 也不能悄悄改用内置下载器重下一遍
+        Assert.True(File.Exists(controlFile));
+        Assert.Equal(4096, new FileInfo(destination).Length);
+        Assert.Equal(0, builtInCalls);
+    }
+
+    [Fact]
     public async Task DownloadFileAsync_CleansAria2LeftoversBeforeFallingBack()
     {
         using var files = new MediaTestDirectory();
         var destination = files.FilePath("danmaku.xml");
         var original = BBDownTAria2c.DownloadRunner;
-        BBDownTAria2c.DownloadRunner = (_, path, _) =>
+        BBDownTAria2c.DownloadRunner = (_, path, _, _) =>
         {
             // 模拟 aria2 留下的 gzip 半成品与 .aria2 控制文件
             File.WriteAllBytes(path, [0x1f, 0x8b, 0x08, 0x00]);
@@ -78,7 +120,7 @@ public class Aria2cFallbackTests
         // 内置下载器下载到 .tmp 再移动, 失败时会把 .tmp 留在目录里, 注册以便夹具清理
         files.FilePath("danmaku.tmp");
         var original = BBDownTAria2c.DownloadRunner;
-        BBDownTAria2c.DownloadRunner = (_, _, _) => Task.FromResult(1);
+        BBDownTAria2c.DownloadRunner = (_, _, _, _) => Task.FromResult(1);
         using var client = new HttpClient(new Handler(_ => throw new HttpRequestException("boom")));
 
         try
@@ -106,7 +148,7 @@ public class Aria2cFallbackTests
         var destination = files.FilePath("danmaku.xml");
         var original = BBDownTAria2c.DownloadRunner;
         var aria2Calls = 0;
-        BBDownTAria2c.DownloadRunner = (_, _, _) =>
+        BBDownTAria2c.DownloadRunner = (_, _, _, _) =>
         {
             aria2Calls++;
             return Task.FromResult(0);

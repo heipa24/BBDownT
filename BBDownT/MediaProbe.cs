@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT;
@@ -149,18 +150,36 @@ internal static class MediaProbe
             process.StartInfo.StandardOutputEncoding = Encoding.UTF8;
             if (!process.Start()) return null;
             var output = process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(10_000))
+            var deadline = Environment.TickCount64 + 10_000;
+            while (!process.WaitForExit(200))
             {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit();
+                // Ctrl+C 不该为了读一次时长干等满看门狗
+                if (CallCancel.Token.IsCancellationRequested)
+                {
+                    KillSilently(process);
+                    throw new OperationCanceledException("ffprobe 已按 Ctrl+C 中断");
+                }
+                if (Environment.TickCount64 <= deadline) continue;
+                KillSilently(process);
                 return null;
             }
             return process.ExitCode == 0 ? output.Result : null;
         }
-        catch (Exception)
+        // 中断不是"探测失败", 要冒到顶层的 130 收尾, 不能被这里降级成 null
+        catch (Exception) when (!CallCancel.Token.IsCancellationRequested)
         {
             // ffprobe 缺失/无权限都不该让刷新流程崩成未捕获异常
             return null;
         }
+    }
+
+    private static void KillSilently(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+        }
+        catch { }
     }
 }

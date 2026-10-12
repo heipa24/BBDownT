@@ -164,6 +164,39 @@ public class CompletedClipReuseTests
         Assert.False(File.Exists(sidecar));
     }
 
+    [Fact]
+    public async Task CompletedClipProbeInterruptedByCtrlC_KeepsTheClip()
+    {
+        using var files = new MediaTestDirectory();
+        var clip = files.Write("00000_track.vclip", "ABCD");
+        var sidecar = files.FilePath("00000_track.vclip.resume");
+        await new DownloadResumeValidator("\"v1\"", null).SaveAsync(sidecar);
+        var ranges = new List<string>();
+        using var client = new HttpClient(new Handler(request =>
+        {
+            ranges.Add(request.Headers.Range?.ToString() ?? "-");
+            // Ctrl+C 掐断探活请求: 没有答复不等于"远端实体已变", 不能据此清空整片
+            throw new OperationCanceledException();
+        }));
+
+        InterruptGate.Begin();
+        try
+        {
+            InterruptGate.RequestStop();
+            // HttpClient 会把取消包成 TaskCanceledException, 断言按基类收
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => BBDownTDownloadUtil.RangeDownloadToTmpAsync(
+                0, "https://cdn.test/track.m4s", clip, 0, 3, (_, _, _) => { }, httpClient: client));
+        }
+        finally
+        {
+            InterruptGate.End();
+        }
+
+        Assert.Equal("ABCD", File.ReadAllText(clip));
+        Assert.True(File.Exists(sidecar));
+        Assert.Equal(new[] { "bytes=0-0" }, ranges);
+    }
+
     private static HttpResponseMessage Partial(byte[] content, long from, long to, long total, string? entityTag = null)
     {
         var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
