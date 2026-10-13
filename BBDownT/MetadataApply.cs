@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -17,8 +18,9 @@ namespace BBDownT;
 /// 原文件的标签不再为写回而读回，只在 <see cref="MetadataFingerprint"/> 判定"是否已经一致"时
 /// 读一次文件头。
 ///
-/// 写盘代价由两处压下来：元数据本来就一致的文件直接跳过，以及 --no-faststart 免掉 moov 前置
-/// 那一整轮重写。剩下的 -c copy 搬运是重封装的固有成本。
+/// 写盘代价由三处压下来：元数据本来就一致的文件直接跳过，--no-faststart 免掉 moov 前置
+/// 那一整轮重写，--scratch-dir 把整集暂存分到另一块盘（读流与写流不再踩同一个磁头）。
+/// 剩下的 -c copy 搬运是重封装的固有成本。
 ///
 /// Ctrl+C 由 <see cref="InterruptGate"/> 接管：不再起新的 ffmpeg、杀掉在跑的、丢弃半截暂存文件；
 /// 原文件从未被动过，sidecar 全部保留，重跑同一条命令即从断点继续。再按一次 Ctrl+C 仍然硬退。
@@ -34,7 +36,8 @@ internal static class MetadataApply
 
     internal static async Task RunAsync(MyOption parent, string dir,
         Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg = null,
-        Func<string[], string?>? readProbe = null, Func<string, string?>? findBinary = null)
+        Func<string[], string?>? readProbe = null, Func<string, string?>? findBinary = null,
+        MediaScratch? scratch = null)
     {
         var root = Path.GetFullPath(dir);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"目录不存在: {root}");
@@ -43,6 +46,9 @@ internal static class MetadataApply
         Config.DEBUG_LOG = parent.Debug;
         ResolveBinaries(parent, findBinary);
 
+        // 注入位优先: 单元测试要在同一个临时卷上验证跨目录暂存这套机制本身, 真实跨卷另有门控用例
+        scratch ??= MediaScratch.Resolve(parent.ScratchDir, root);
+
         var jobs = Math.Clamp(parent.ConcurrentMux, 1, 16);
         if (parent.Debug && jobs > 1)
         {
@@ -50,6 +56,7 @@ internal static class MetadataApply
             jobs = 1;
         }
 
+        var stopwatch = Stopwatch.StartNew();
         // 闸门必须成对复位: 之后别的命令的 Ctrl+C 仍要走原来的硬退
         var cancel = InterruptGate.Begin();
         try
@@ -57,6 +64,7 @@ internal static class MetadataApply
             var items = Collect(root, out var skipped, out var swept);
             Log($"写回扫描 {root}: 待处理 {items.Count} 个, 跳过 {skipped} 个"
                 + (swept > 0 ? $", 清理上次中断残留的暂存文件 {swept} 个" : "")
+                + ScratchNote(scratch)
                 + " (写回不调接口, 因此不使用 --delay-per-video)");
             if (items.Count == 0) return;
 
@@ -66,12 +74,54 @@ internal static class MetadataApply
                 return;
             }
 
-            await FanOutAsync(items, parent, jobs, cancel, readProbe, runFfmpeg, skipped);
+            PreflightScratch(scratch, items, jobs);
+
+            await FanOutAsync(items, parent, jobs, cancel, readProbe, runFfmpeg, skipped, scratch, stopwatch);
         }
         finally
         {
             InterruptGate.End();
         }
+    }
+
+    /// <summary>
+    /// 暂存盘的说明并入扫描那行, 别为一句状态话多刷一行。没启用 --scratch-dir 时返回空串,
+    /// 于是未启用路径的日志与今天逐字相同。
+    /// </summary>
+    private static string ScratchNote(MediaScratch? scratch)
+    {
+        if (scratch is null) return "";
+        var free = scratch.AvailableFreeBytes is null
+            ? "余量未知"
+            : $"可用 {BBDownTUtil.FormatFileSize(scratch.AvailableFreeBytes.Value)}";
+        return $", 整集暂存写到 {scratch.Directory} (与目标文件不同卷, {free}"
+            + (scratch.SweptStaleFiles > 0 ? $", 清理残留暂存 {scratch.SweptStaleFiles} 个" : "") + ")";
+    }
+
+    /// <summary>
+    /// 整批预检：暂存盘连最大一集都放不下就直接失败，别在写满的盘上跑出一串红色；
+    /// 够单集却不够并发则照旧启用暂存，只提示该把 -cm 降到几。量不出余量就不设限。
+    /// </summary>
+    private static void PreflightScratch(MediaScratch? scratch, IReadOnlyList<MetadataSidecar> items, int jobs)
+    {
+        if (scratch is null) return;
+        var free = scratch.AvailableFreeBytes;
+        if (free is null)
+        {
+            Log($"暂存盘 {scratch.Directory} 的余量测不出来(网络盘?), 跳过空间预检");
+            return;
+        }
+
+        var largest = items.Max(item => item.VideoSizeBytes);
+        var required = MediaScratch.RequiredSpaceFor(largest);
+        if (required > free.Value)
+            throw new InvalidOperationException($"暂存盘 {scratch.Directory} 剩余 {BBDownTUtil.FormatFileSize(free.Value)}, "
+                + $"放不下最大一集 {BBDownTUtil.FormatFileSize(largest)}(含余量共需 {BBDownTUtil.FormatFileSize(required)}); "
+                + "请换一个目录、去掉 --scratch-dir 改在视频旁边暂存, 或先清理该盘");
+
+        var fits = Math.Max(1, (int)(free.Value / required));
+        if (jobs > fits)
+            LogWarn($"暂存盘 {scratch.Directory} 的余量约够 {fits} 集同时写回, 当前 --concurrent-mux {jobs} 有写满风险, 建议降到 {fits}");
     }
 
     /// <summary>
@@ -96,7 +146,8 @@ internal static class MetadataApply
 
     private static async Task FanOutAsync(IReadOnlyList<MetadataSidecar> items, MyOption parent, int jobs,
         CancellationToken cancel, Func<string[], string?>? readProbe,
-        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg, int skippedAtScan)
+        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg, int skippedAtScan,
+        MediaScratch? scratch, Stopwatch stopwatch)
     {
         Emit(new[] { $"并发写回: {items.Count} 个文件, 同时运行 {jobs} 个 ffmpeg (Ctrl+C 可安全中断, 重跑即续)" }, null);
 
@@ -116,7 +167,7 @@ internal static class MetadataApply
                     return;
                 }
                 Emit(new[] { $"开始写回 {item.VideoPath}..." }, null);
-                var report = await Task.Run(() => ApplyOne(item, parent, readProbe, runFfmpeg, token), token);
+                var report = await Task.Run(() => ApplyOne(item, parent, readProbe, runFfmpeg, token, scratch), token);
                 switch (report.Outcome)
                 {
                     case Outcome.Applied: Interlocked.Increment(ref applied); break;
@@ -132,16 +183,17 @@ internal static class MetadataApply
             // 刚取消时扇出自身也会抛到这里, 统一交给下面的中断汇总处理
         }
 
+        var elapsed = $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}";
         if (cancel.IsCancellationRequested)
         {
             // 未处理的与在跑被掐断的都算剩余: 每个都还有 sidecar, 重跑会再做一遍
             var pending = items.Count - applied - unchanged - failed;
-            Log($"已中断：写回 {applied}，已是最新 {unchanged}，剩余 {pending}（其中在跑被掐断 {interrupted}），扫描阶段跳过 {skippedAtScan}");
+            Log($"已中断：写回 {applied}，已是最新 {unchanged}，剩余 {pending}（其中在跑被掐断 {interrupted}），扫描阶段跳过 {skippedAtScan}{elapsed}");
             Log("外挂元数据都还在, 重跑同一条 --apply-metadata 即从断点继续(已完成的文件不会重复重写)");
             throw new OperationCanceledException($"写回已中断: 完成 {applied + unchanged}, 剩余 {pending}");
         }
 
-        Log($"写回完成：成功 {applied}，已是最新 {unchanged}，失败 {failed}，跳过 {skippedAtScan}");
+        Log($"写回完成：共 {items.Count} 个，成功 {applied}，已是最新 {unchanged}，失败 {failed}，跳过 {skippedAtScan}{elapsed}");
         if (failed > 0)
             throw new InvalidOperationException($"写回完成，其中 {failed}/{items.Count} 个文件失败；详情见前面的失败记录");
     }
@@ -198,7 +250,7 @@ internal static class MetadataApply
     }
 
     private static Report ApplyOne(MetadataSidecar sidecar, MyOption parent, Func<string[], string?>? readProbe,
-        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg, CancellationToken cancel)
+        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg, CancellationToken cancel, MediaScratch? scratch)
     {
         var lines = new List<string>();
         try
@@ -212,7 +264,15 @@ internal static class MetadataApply
                 return new Report(Outcome.Unchanged, lines, null);
             }
 
-            if (Program.ApplyMetadataFromSidecar(sidecar, !parent.NoFaststart, cancel, readProbe, runFfmpeg))
+            // 跳过判定在前: 确认要重写整集才要求暂存盘腾地方
+            if (scratch is not null && !scratch.HasRoomFor(sidecar.VideoSizeBytes))
+                return new Report(Outcome.Failed, lines,
+                    $"{sidecar.VideoPath} 未写回: 暂存盘 {scratch.Directory} 的余量"
+                    + (scratch.AvailableFreeBytes is { } free ? $"只剩 {BBDownTUtil.FormatFileSize(free)}, " : "")
+                    + $"放不下这一集(约需 {BBDownTUtil.FormatFileSize(MediaScratch.RequiredSpaceFor(sidecar.VideoSizeBytes))})\n"
+                    + "原文件未改动, 外挂元数据已保留: 换一个 --scratch-dir、去掉该参数改在视频旁边暂存, 或先清理该盘");
+
+            if (Program.ApplyMetadataFromSidecar(sidecar, !parent.NoFaststart, cancel, readProbe, runFfmpeg, scratch))
             {
                 lines.Add($"已写回元数据: {sidecar.VideoPath}");
                 DeleteArtifacts(sidecar, lines);
@@ -226,6 +286,11 @@ internal static class MetadataApply
             return new Report(Outcome.Failed, lines,
                 $"{sidecar.VideoPath} 元数据写回失败, 原文件未改动, 外挂元数据已保留可直接重试\n"
                 + "常见原因: ffmpeg 不在 PATH 或版本过旧、原文件损坏/不完整、目标盘空间不足; 加 --debug 可查看完整 ffmpeg 命令");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // 跨卷拷回被打断也算中断: 改名还没发生, 原文件一个字节都没动
+            return new Report(Outcome.Interrupted, lines, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -8,16 +8,21 @@ namespace BBDownT.Tests;
 public class MetadataApplyTests : IDisposable
 {
     private readonly string root;
+    private readonly string scratch;
 
     public MetadataApplyTests()
     {
         root = Path.Combine(Path.GetTempPath(), "bbdown-apply-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        // 与媒体目录分开的暂存目录: CI 上两者同卷, 但跨目录投递这套机制照样能全程跑一遍
+        scratch = Path.Combine(Path.GetTempPath(), "bbdown-apply-scratch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
     }
 
     public void Dispose()
     {
         try { Directory.Delete(root, true); } catch (IOException) { }
+        try { Directory.Delete(scratch, true); } catch (IOException) { }
     }
 
     private static readonly List<MediaProbe.StreamTag> SampleStreams =
@@ -386,6 +391,136 @@ public class MetadataApplyTests : IDisposable
         Assert.Contains("已是最新", output.ToString());
         Assert.Contains("需要写回 0", output.ToString());
         Assert.True(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task AScratchDirectoryKeepsTheWholeEpisodeOffTheTargetVolume()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        string? staged = null;
+
+        await MetadataApply.RunAsync(new MyOption(), root,
+            (args, _) =>
+            {
+                staged = StagedPath(args);
+                File.WriteAllText(staged, "muxed");
+                return 0;
+            },
+            ProbeDurationOnly(), _ => "ffmpeg", MediaScratch.ForDirectory(scratch));
+
+        Assert.Equal(scratch, Path.GetDirectoryName(staged));
+        Assert.Equal("muxed", File.ReadAllText(sidecar.VideoPath));
+        Assert.Empty(Directory.GetFiles(root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    /// <summary>
+    /// 只有 --scratch-dir 真的解析出了另一块盘才算跨卷: 同卷时 Resolve 返回 null, 暂存回到视频旁边。
+    /// 这一条盯的是"参数确实被读进来了并交给了解析", 而不是解析算法本身。
+    /// </summary>
+    [Fact]
+    public async Task TheParentOptionValueIsWhatSelectsTheScratchVolume()
+    {
+        WriteSidecar("P01.mp4");
+        string? staged = null;
+
+        await MetadataApply.RunAsync(new MyOption { ScratchDir = scratch }, root,
+            (args, _) =>
+            {
+                staged = StagedPath(args);
+                File.WriteAllText(staged, "muxed");
+                return 0;
+            },
+            ProbeDurationOnly(), _ => "ffmpeg");
+
+        Assert.Equal(root, Path.GetDirectoryName(staged));
+    }
+
+    [Fact]
+    public async Task AFileThatNeedsNoRewriteNeverTouchesTheScratchVolume()
+    {
+        WriteSidecar("P01.mp4", "untouched bytes");
+        var creation = DateTimeOffset.FromUnixTimeSeconds(1638338400).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ");
+        var calls = 0;
+
+        await MetadataApply.RunAsync(new MyOption(), root,
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeAlreadyApplied(creation), _ => "ffmpeg", MediaScratch.ForDirectory(scratch));
+
+        Assert.Equal(0, calls);
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
+    public async Task AnEpisodeThatDoesNotFitTheScratchFailsAlone_AndKeepsItsSidecar()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        // 构造时的快照够放下这一集(所以整批预检放行), 逐文件再问一次时盘已被别的 worker 吃掉
+        var readings = new Queue<long>([1L << 40, 1024]);
+        var calls = 0;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => MetadataApply.RunAsync(
+            new MyOption(), root,
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeDurationOnly(), _ => "ffmpeg", MediaScratch.ForDirectory(scratch, _ => readings.Dequeue())));
+
+        Assert.Contains("1/1 个文件失败", failure.Message);
+        Assert.Equal(0, calls);
+        Assert.Equal("original media", File.ReadAllText(sidecar.VideoPath));
+        Assert.True(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task AScratchThatCannotHoldEvenOneEpisodeStopsTheWholeBatchBeforeFfmpeg()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        var calls = 0;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => MetadataApply.RunAsync(
+            new MyOption(), root,
+            (args, _) => { calls++; File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+            ProbeDurationOnly(), _ => "ffmpeg", MediaScratch.ForDirectory(scratch, _ => 1024)));
+
+        Assert.Contains("放不下最大一集", failure.Message);
+        Assert.Equal(0, calls);
+        Assert.Equal("original media", File.ReadAllText(sidecar.VideoPath));
+        Assert.True(File.Exists(sidecar.SidecarPath));
+    }
+
+    [Fact]
+    public async Task AnInterruptedCopyBackCountsAsInterrupted_AndLeavesTheOriginalAlone()
+    {
+        var sidecar = WriteSidecar("P01.mp4");
+        var output = new StringWriter();
+        var original = Console.Out;
+        var scratchInstance = MediaScratch.ForDirectory(scratch, deliver: (working, staged) =>
+        {
+            // 整集已经拷到一半, 这时按下 Ctrl+C: 改名还没发生, 原文件不该有任何变化
+            InterruptGate.RequestStop();
+            File.WriteAllText(staged, "半截");
+            throw new OperationCanceledException();
+        });
+
+        OperationCanceledException failure;
+        try
+        {
+            Console.SetOut(output);
+            failure = await Assert.ThrowsAsync<OperationCanceledException>(() => MetadataApply.RunAsync(
+                new MyOption(), root,
+                (args, _) => { File.WriteAllText(StagedPath(args), "muxed"); return 0; },
+                ProbeDurationOnly(), _ => "ffmpeg", scratchInstance));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        Assert.Contains("完成 0, 剩余 1", failure.Message);
+        Assert.Contains("在跑被掐断 1", output.ToString());
+        Assert.Equal("original media", File.ReadAllText(sidecar.VideoPath));
+        Assert.True(File.Exists(sidecar.SidecarPath));
+        Assert.Empty(Directory.GetFiles(root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
     }
 
     [Fact]

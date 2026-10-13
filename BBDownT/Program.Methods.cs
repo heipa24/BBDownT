@@ -802,6 +802,14 @@ internal partial class Program
         {
             LogDebug("--apply-metadata 始终使用 ffmpeg 写回元数据, 不受 --use-mp4box 影响");
         }
+        if (!string.IsNullOrWhiteSpace(myOption.ScratchDir) && myOption.SkipMux)
+        {
+            LogDebug("--scratch-dir 只影响元数据写回时的整集暂存位置, 与 --skip-mux 同时使用时没有封装可做, 用不到");
+        }
+        if (!string.IsNullOrWhiteSpace(myOption.ScratchDir) && myOption.MetadataExport)
+        {
+            LogDebug("--export-metadata 只写小 JSON 与封面/字幕, 刻意不走 --scratch-dir, 免得为几百字节拷一遍盘");
+        }
         // json-only 只更新 bbdown.json, 其余独占模式都没有执行机会, 显式忽略避免误解
         if (myOption.JsonOnly && (myOption.DanmakuOnly || myOption.MetadataOnly || myOption.SubOnly
             || myOption.CoverOnly || myOption.VideoOnly || myOption.AudioOnly || myOption.MetadataExport))

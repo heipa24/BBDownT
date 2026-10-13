@@ -95,7 +95,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdownJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
 
-校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em` 与 `-am` 互斥；两者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它按目录扫描，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写）。
+校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em` 与 `-am` 互斥；两者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它按目录扫描，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写）。
 
 ### sidecar 形态
 
@@ -123,13 +123,13 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 扇出用 `Parallel.ForEachAsync` + `MaxDegreeOfParallelism`（仓库里唯一的真并发先例是 `BBDownTDownloadUtil.MultiThreadDownloadFileAsync`），差别是**不做 fail-fast**：一个文件坏了不能停掉其余几百个，语义对齐 `PageDownloadRunner`/`UpdateDownloaded` 的"单项失败只计数"。`RunExe` 是同步 `WaitForExit`，所以每个 worker 包一层 `Task.Run`。日志按文件成块输出（`LogGate` 一把锁），`--debug` 时强制串行——`Logger` 的调试缓冲与 `Console` 颜色都是进程全局的，并行会错归属（`PageDownloadRunner` 里已记录过同一个问题）。
 
-失败语义沿用 `MediaOutput`：写失败只留暂存文件，`finally` 清掉，原文件字节级不变，sidecar 保留可直接重试。写回成功后删除该视频的 `.meta.json` 与 `.meta/`（字幕此刻已封进容器），删除范围严格限定为由视频名推导出的那两个路径，附属目录必须以 `.meta` 结尾才允许整体删除；删除失败只降级成一行提示，不影响成功计数。末尾 `Log("写回完成：成功 s，失败 f，跳过 k")`，`f > 0` 抛 `InvalidOperationException` 交给 `RunWithFailureReportingAsync`。
+失败语义沿用 `MediaOutput`：写失败只留暂存文件，`finally` 清掉，原文件字节级不变，sidecar 保留可直接重试。写回成功后删除该视频的 `.meta.json` 与 `.meta/`（字幕此刻已封进容器），删除范围严格限定为由视频名推导出的那两个路径，附属目录必须以 `.meta` 结尾才允许整体删除；删除失败只降级成一行提示，不影响成功计数。末尾 `Log("写回完成：共 N 个，成功 s，已是最新 u，失败 f，跳过 k，耗时 …")`（与 `PageDownloadRunner`/`SpaceBatchDownload`/`UpdateDownloaded` 三条链路的汇总同形，`Stopwatch` + `BBDownTUtil.FormatTime`），`f > 0` 抛 `InvalidOperationException` 交给 `RunWithFailureReportingAsync`。
 
 ### 已知边界
 
 - `-c copy` 重封装仍是整文件读写，`-cm` 只在磁盘跟得上时有收益；NAS/机械盘建议 1-2，README 已注明。
 - `UpdateMetadata` 里没有首次混流那套 macOS `hvc1` 标签修正（对比 `BBDownTMuxer.cs:214`），HEVC + macOS 播客应用可能显示 `hev1`。这是 `--metadata-only` 已有的缺口，本次继承不改。
-- 硬退出（第二次 Ctrl+C、`--update` 流程、崩溃）时 `MediaOutput` 的 `finally` 跑不到，会残留 `.*.partial.*`；这类孤儿在下一次写同一目标文件时被 `SweepStaleStaged` 清掉，不参与 `*.meta.json` 扫描，无害。第一次 Ctrl+C 走协作收尾，半截暂存文件当场就删了（见 `devdocs/interrupt.md`）。
+- 硬退出（第二次 Ctrl+C、`--update` 流程、崩溃）时 `MediaOutput` 的 `finally` 跑不到，会残留 `.*.partial.*`；这类孤儿有三处收口——`MediaOutput.Write` 开头按目标文件定向清、`MetadataApply.Collect` 对每个入选视频再清一次、`MediaScratch.Resolve` 每次运行对整个暂存目录清一次，都不参与 `*.meta.json` 扫描，无害。第一次 Ctrl+C 走协作收尾，两处半截文件当场就删了（见 `devdocs/interrupt.md`）。
 
 ### 写回提速与可中断（--no-faststart / 已是最新跳过 / Ctrl+C 续跑）
 
@@ -143,7 +143,25 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 **Ctrl+C 安全中断与续跑（`InterruptGate`）**。该闸门最初是为写回造的：当时 `Console_CancelKeyPress` 只有 `Environment.Exit(0)` 硬退这一条路，`MediaOutput` 的 `finally` 跑不到，既留孤儿暂存文件也无法续跑。做法是给写回一个"让路"闸门：`MetadataApply.RunAsync` 进入时 `Begin()` 拿到 token、`finally` 里 `End()`；`Program.Console_CancelKeyPress` 开头 `if (InterruptGate.DeferToOwner(e)) return;` —— 闸门未开时行为与以前逐字相同，闸门开着时第一次按键置 `e.Cancel = true` 并取消 token，**第二次按键返回 false**，原来的 Force Exit 继续当逃生舱。此后闸门已被推广到全部长任务（下载、追更、批量、serve、login），`Begin/End` 也改成引用计数以便嵌套，细节见 `devdocs/interrupt.md`；本节的写回语义不变。`ParallelOptions.CancellationToken` 让取消后不再为新文件起 ffmpeg，`RunExe` 新增可选 `CancellationToken`：无 token 时保持原来的阻塞 `WaitForExit()`（首次混流等一字不改），有 token 时 `WaitForExit(100)` 轮询并 `Kill(entireProcessTree: true)`（抄 `DotnetCli.cs:64-125` 与 `MediaProbe.cs:152-156` 的既有范式）。Windows 上子进程共享控制台，第一次 Ctrl+C 时 ffmpeg 通常自己就收到 `CTRL_C_EVENT` 退出，显式 kill 是非控制台场景的兜底；两种情况下 ffmpeg 都只写过暂存文件，`MediaOutput` 丢弃它并保住原文件。计数分成 已写回 / 已是最新 / 剩余 / 失败，中断路径打两行提示后抛 `OperationCanceledException`，`RunWithFailureReportingAsync` 只对 `InterruptGate.WasRequested` 为真的取消打普通提示并按 **130** 退出（网络超时同样以取消异常冒上来，那些仍走原来的红色失败路径 + 退出码 1）。`RequestStop()` 是内部钩子，测试借此验证"取消后不再起新 ffmpeg、sidecar 全留、报告剩余"。
 
-**孤儿 `.partial` 清扫**。`MediaOutput` 的暂存名生成逻辑抽成 `StagedPathFor` 并新增 `SweepStaleStaged(destination)`：只在该视频所在目录、只匹配 `.{该视频名}.{32位十六进制}.partial{该扩展名}`、且只删一分钟以前写过的（正在被另一个实例使用的绝不出手）。`MetadataApply.Collect` 对每个入选目标调用它并把数量计入扫描日志。注意 `--apply-metadata` 自己正常收尾时不需要它——清理由 `MediaOutput` 的 `finally` 完成，它专门服务于硬杀/断电那一次。
+**孤儿 `.partial` 清扫**。`MediaOutput` 的暂存命名收敛成 `StagedNameFor`（生成）+ `IsStagedShape`（形状判定），`SweepStaleStaged(destination)` 用"主干 + 扩展名 + 形状"三重严格匹配定向清扫，`SweepStaleScratch(directory)` 则按形状扫整个暂存目录；都只删一分钟以前写过的（正在被另一个实例使用的绝不出手）。`MetadataApply.Collect` 对每个入选目标调用前者并把数量计入扫描日志，后者每次运行只调一次（见下）。注意 `--apply-metadata` 自己正常收尾时不需要它们——清理由 `MediaOutput` 的 `finally` 完成，这两处专门服务于硬杀/断电那一次。
+
+### 跨卷暂存（--scratch-dir / -sd）
+
+实现日期：2026-10-13。动机是"媒体库在机械/SMR 盘、系统盘是 NVMe"这个常见布局：`MediaOutput` 的暂存文件原本恒在目标旁边，于是同一根磁头一边顺序读源文件、一边顺序写整集输出，SMR 上互相踩踏。本机实测（X: = Seagate ST4000VX015 SMR，`%TEMP%` 在 KIOXIA NVMe，`WriteThrough + Flush(true)` 量得的真实落盘速率 X: 40 MB/s / C: 1420 MB/s，单集 1.36 GB）：同卷 + faststart 252s、同卷 + `--no-faststart` 161s、NVMe 暂存 + `--no-faststart` 33s、NVMe 暂存 + faststart 37s。33s 已贴着"无论如何都要往 HDD 写一遍"的地板，所以收益全部来自读写分流；附带结论是暂存换到固态后 faststart 只贵 4 秒（原本贵 91 秒）。
+
+**两条不变量**：发布永远是一次同卷 rename（原文件只被打开这一次，拷贝没跑完绝不可能伤到它）；不启用该选项时行为与今天逐字相同。后者是验收线——`MediaOutputTests.SuccessPublishesOnlyAfterWriterCompletes` 那句"暂存必须在目标目录"以及全套既有用例一字未改地继续通过。
+
+机制是一个暂存名、两个家：`MediaOutput.Write` 新增可选第三参 `MediaScratch?`，同一个 `StagedNameFor` 出的名字既用在暂存卷（`working`）也用在目标卷（`staged`），于是清扫规则两处只有一条、投递只是同名跨目录复制、所有靠文件名判据的既有测试桩不用改。`working != staged` 时先 `scratch.Deliver` 再比对长度（O(1) 兜住半截拷贝），最后照旧 `File.Move`。暂存路径是 ffmpeg 的最后一个输出参数，所以 `BBDownTMuxer` 零改动；`StagedDurationDiffers` 只 ffprobe 传入的路径，跨卷无感。写 `Write` 加参数而不是读全局，是因为现有约 10 个调用点里 sidecar/bbdown.json/分片合并/首次混流都继续用二参形式——"这些小写入绝不走暂存卷"因此是编译期事实，不靠人记。
+
+`MediaScratch.Resolve(optionValue, destinationDir, freeSpaceProbe)` 决定要不要真的换卷，返回 null 就等于今天的行为，且顺序固定、每种只打一行：值空白（完全静默）→ 展开环境变量并 `GetFullPath` → 与目标只比 `Path.GetPathRoot`（同卷 `LogDebug` 退回；Windows 用 `OrdinalIgnoreCase`，沿用 `MediaOutput.DeleteInput` 的比较写法；不引入 `GetVolumeNameForVolumeMountPoint` 之类的 P/Invoke，两个分区同物理盘会判成不同卷从而白拷一遍，只慢不错）→ `CreateDirectory` + 试探写一字节再删（建目录对已存在的只读目录会静默成功，"可写不可删"是企业策略机的真实场景）→ 每次运行一次的 `SweepStaleScratch`。余量用 `DriveInfo(GetPathRoot(dir)).AvailableFreeSpace`（尊重配额与保留块，不是 `TotalFreeSpace`），UNC 会让它抛 `ArgumentException`，包 try/catch 后 null 表示"测不出 = 不设限"，失败开放。解析结果按 `(暂存目录, 目标卷根)` 记忆：正常下载链路每个视频都跑一次 `SetUpWork`，没有这张表就会在每个文件上重扫暂存目录（真实 `%TEMP%` 上是 O(n²)），还会把同一句退回警告刷几十遍。
+
+两个使用点各加一个可选参数：`Program.ApplyMetadataFromSidecar`（并发写回，`MetadataApply.RunAsync` 里解析一次并注入）与 `Program.RefreshExistingMetadata`（`--metadata-only`，在 `HandleExistingOutput` 里就地按该文件的实际目录解析——穿一个 `MediaScratch` 参数到整条下载链不如查一次表准）。`MyOption.ScratchDir` 也是 **internal**，理由同 `MetadataApply`：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把 public 属性变成 HTTP 可设字段，不能让远程请求在本地任意路径建目录写大文件；副作用是 `serve` 任务用不了该参数、`SetUpWork` 的参数 dump 不显示它。`ForBatchVideo` 走 `MemberwiseClone`，命令行给的值自然随批量复制下去，不进重置表。
+
+**空间不足按失败处理**（不静默退回）：整批预检在扫描后、扇出前，按最大一集要求 `size + Max(64MB, size/16)`（`-c copy` 输出约等于输入），连一集都放不下就抛 `InvalidOperationException` 走红色失败块 + 退出码 1；够单集却不够 `jobs` 份则保留暂存并 `LogWarn` 建议降到几。逐文件在指纹判定"确实要重写整集"之后、起 ffmpeg 之前再探一次（并发 worker 会互相吃掉余量，解析时的快照只够看趋势），不足则该文件计 `Outcome.Failed` 并点名暂存盘与这一集的需求。跑途中真写满则是 `IOException` → 既有 catch → 该文件 Failed。拷贝回写同时还需要目标卷有 `size` 的余量，这个需求今天就存在（ffmpeg 原本就往那里写），本次不把守卫扩展到它。
+
+**投递是可取消的**：`Deliver` 手写 1MB 分块循环而不是 `Stream.CopyTo`，因为取消检查必须落在同一个 1.36GB 文件内部（`CombineMultipleFilesIntoSingleFile` 的先例只在文件之间检查）；它读环境式 `CallCancel.Token`（同 `MediaOutput` 深处没有 token 参数的处境），所以没给 `Write` 加第四个参数。被打断时抛 `OperationCanceledException`，`MetadataApply.ApplyOne` 为此补了 `catch (OperationCanceledException) when (cancel.IsCancellationRequested) → Outcome.Interrupted`，否则中断路径的"在跑被掐断"计数会漏。拷贝后不做 `Flush(true)`：与今天一致（ffmpeg 自己的写也没强制刷盘）、rename 是日志型元数据操作、暂存按定义不在 SMR 上。
+
+**测试口径**：CI 只有一个卷，所以 `MediaScratch.Resolve` 在 CI 上只能测到"什么时候不该用"（同卷/不可写/空白 → null）与拷贝、余量算法本身；`MediaScratch.ForDirectory` 跳过卷判定，让单测能在同一个临时卷上跑完整套"跨目录暂存 + 拷回 + 同卷改名"，它另带 `freeSpaceProbe` 与 `deliver` 两个注入位（半截拷贝与拷贝失败只有注入能造出来）。真跨卷由 `ScratchMuxFactAttribute` 门控：需要 `BBDOWN_SCRATCH_TEST_DIR` + ffmpeg/ffprobe + 该目录与 `Path.GetTempPath()` 真的不同根，否则 Skip——它是唯一能抓"跨卷 `File.Move` 退化"的用例，本机已用真 200MB mp4 端到端验证过（标签/章节/时长齐全、两处 `.partial` 事后皆空、模拟硬杀残留下次运行各自被清）。
 
 ## 命令行基础设施改动
 

@@ -454,4 +454,49 @@ public class MetadataRefreshTests
         Assert.True(refreshed);
         Assert.Equal("refreshed media", File.ReadAllText(destination));
     }
+
+    [Fact]
+    public void TheRefreshWritesItsWholeEpisodeToTheScratchVolume()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.Write("title.mp4", "original media");
+        var scratch = files.CreateDirectory("scratch");
+        var probe = ProbesOriginalAndStaged("1419", "1419");
+        string? working = null;
+
+        // 暂存名在两块盘上一模一样, 所以"只认 .partial 的时长桩"一字未改就跨过去了
+        var refreshed = Program.RefreshExistingMetadata(new MyOption(), destination, desc: "", title: "标题",
+            author: "", episodeId: "", coverPath: "", lang: "", subtitleInfo: [], points: null, pubTime: 0,
+            readProbe: args => probe(args),
+            runFfmpeg: args =>
+            {
+                working = args.ToArray()[^1];
+                File.WriteAllText(working, "refreshed media");
+                return 0;
+            }, scratch: MediaScratch.ForDirectory(scratch));
+
+        Assert.True(refreshed);
+        Assert.Equal(scratch, Path.GetDirectoryName(working));
+        Assert.Equal("refreshed media", File.ReadAllText(destination));
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
+    public void TheRefreshRefusesWhenTheScratchVolumeCannotHoldTheEpisode()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.Write("title.mp4", "original media");
+        var calls = 0;
+
+        var refreshed = Program.RefreshExistingMetadata(new MyOption(), destination, desc: "", title: "标题",
+            author: "", episodeId: "", coverPath: "", lang: "", subtitleInfo: [], points: null, pubTime: 0,
+            readProbe: ProbesOriginalAndStaged("1419", "1419"),
+            runFfmpeg: _ => { calls++; return 0; },
+            scratch: MediaScratch.ForDirectory(files.CreateDirectory("scratch"), _ => 1024));
+
+        Assert.False(refreshed);
+        Assert.Equal(0, calls);
+        Assert.Equal("original media", File.ReadAllText(destination));
+    }
 }

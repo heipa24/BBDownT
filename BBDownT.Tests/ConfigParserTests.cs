@@ -107,6 +107,32 @@ public class ConfigParserTests
     }
 
     /// <summary>
+    /// --scratch-dir 带值: 白名单漏注册就会让整条配置被判无效, 有值的参数要单独走一遍。
+    /// </summary>
+    [Fact]
+    public async Task ConfigFile_ScratchDirAlias_IsRecognisedAndMerged()
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, "-sd D:\\scratch\n--apply-metadata\n");
+        var arguments = new List<string> { "ud", @"D:\anime", "--config-file", path };
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((_, _) => Task.CompletedTask));
+        rootCommand.TreatUnmatchedTokensAsErrors = true;
+        try
+        {
+            Assert.True(BBDownTConfigParser.HandleConfig(arguments, rootCommand, "ud"));
+
+            Assert.Contains("--scratch-dir", arguments);
+            Assert.Contains("D:\\scratch", arguments);
+            Assert.Contains("--apply-metadata", arguments);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
     /// 二维码呈现参数是 login/logintv 的专属开关, 不进 AllOptions, 配置文件里写它们必须继续被拒,
     /// 否则用户会以为下载流程也能用这两个参数。
     /// </summary>

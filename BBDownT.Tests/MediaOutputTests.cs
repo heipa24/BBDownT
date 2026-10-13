@@ -126,6 +126,101 @@ public class MediaOutputTests
     }
 
     [Fact]
+    public void AScratchVolumeReceivesThePayloadWhileTheTargetVolumeOnlySeesARename()
+    {
+        using var files = new MediaTestDirectory();
+        var scratch = files.CreateDirectory("scratch");
+        var destination = files.FilePath("result.mp4");
+        string? working = null;
+
+        Assert.True(MediaOutput.Write(destination, path =>
+        {
+            working = path;
+            // 整集输出写在另一处, 目标目录里连半截文件都不出现
+            Assert.Equal(scratch, Path.GetDirectoryName(path));
+            Assert.False(File.Exists(Path.Combine(files.Root, Path.GetFileName(path))));
+            File.WriteAllText(path, "completed media");
+            return 0;
+        }, MediaScratch.ForDirectory(scratch)));
+
+        Assert.Equal("completed media", File.ReadAllText(destination));
+        Assert.False(File.Exists(working));
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
+    public void AFailedCopyBackLeavesTheExistingFileAlone()
+    {
+        using var files = new MediaTestDirectory();
+        var scratch = files.CreateDirectory("scratch");
+        var destination = files.Write("result.mp4", "previous media");
+        var failure = new IOException("拷贝中途写满");
+
+        var error = Assert.Throws<IOException>(() => MediaOutput.Write(destination, path =>
+        {
+            File.WriteAllText(path, "new media");
+            return 0;
+        }, MediaScratch.ForDirectory(scratch, deliver: (working, staged) =>
+        {
+            File.WriteAllText(staged, "half a file");
+            throw failure;
+        })));
+
+        Assert.Same(failure, error);
+        Assert.Equal("previous media", File.ReadAllText(destination));
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
+    public void AShortCopyBackIsNeverRenamedIntoPlace()
+    {
+        using var files = new MediaTestDirectory();
+        var scratch = files.CreateDirectory("scratch");
+        var destination = files.FilePath("result.mp4");
+
+        Assert.False(MediaOutput.Write(destination, path =>
+        {
+            File.WriteAllText(path, "a complete file");
+            return 0;
+        }, MediaScratch.ForDirectory(scratch, deliver: (working, staged) => File.WriteAllText(staged, "half"))));
+
+        Assert.False(File.Exists(destination));
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
+    public void ACancelledCopyBackCountsAsNeitherFailureNorPublish()
+    {
+        using var files = new MediaTestDirectory();
+        var scratch = files.CreateDirectory("scratch");
+        var destination = files.Write("result.mp4", "previous media");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        var previousProvider = BBDownT.Core.Util.CallCancel.Provider;
+        try
+        {
+            BBDownT.Core.Util.CallCancel.Provider = () => cancel.Token;
+
+            Assert.Throws<OperationCanceledException>(() => MediaOutput.Write(destination, path =>
+            {
+                File.WriteAllText(path, "new media");
+                return 0;
+            }, MediaScratch.ForDirectory(scratch)));
+        }
+        finally
+        {
+            BBDownT.Core.Util.CallCancel.Provider = previousProvider;
+        }
+
+        Assert.Equal("previous media", File.ReadAllText(destination));
+        Assert.Empty(Directory.GetFiles(files.Root, "*.partial*"));
+        Assert.Empty(Directory.GetFiles(scratch));
+    }
+
+    [Fact]
     public void OnlyStaleStagedFilesOfThisVideoAreSwept()
     {
         using var files = new MediaTestDirectory();

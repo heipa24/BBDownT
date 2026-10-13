@@ -148,6 +148,56 @@ public class CommandLineInvokerTests
         Assert.True(explicitValue.NoFaststart);
     }
 
+    [Fact]
+    public async Task ScratchDirOption_DefaultsToEmpty_AndBindsExplicitValue()
+    {
+        var defaults = await BindAsync([]);
+        var explicitValue = await BindAsync(["-sd", "%TEMP%\\bbdown-scratch"]);
+
+        Assert.Equal("", defaults.ScratchDir);
+        Assert.Equal("%TEMP%\\bbdown-scratch", explicitValue.ScratchDir);
+    }
+
+    /// <summary>
+    /// 值必须是必填的: 若允许缺值, "--scratch-dir -cm 2" 就会把 -cm 当成目录名吞掉,
+    /// 而 binder 补默认值也救不回这种歧义。
+    /// </summary>
+    [Theory]
+    [InlineData("-sd")]
+    [InlineData("--scratch-dir")]
+    public async Task ScratchDirOption_RequiresAValue(string alias)
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(option =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        });
+
+        Assert.NotEqual(0, await rootCommand.InvokeAsync(["BV1xx411c7mD", alias, "-cm", "2"]));
+        Assert.Null(boundOption);
+    }
+
+    [Fact]
+    public async Task UpdateDownloaded_BindsScratchDirForTheApplyStep()
+    {
+        MyOption? boundOption = null;
+        string? boundDir = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, dir) =>
+        {
+            boundOption = option;
+            boundDir = dir;
+            return Task.CompletedTask;
+        }));
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(["ud", @"D:\anime", "-am", "-sd", @"D:\scratch"]));
+
+        Assert.Equal(@"D:\anime", boundDir);
+        Assert.True(boundOption!.MetadataApply);
+        Assert.Equal(@"D:\scratch", boundOption.ScratchDir);
+    }
+
     private static async Task<MyOption> BindAsync(string[] args)
     {
         MyOption? boundOption = null;

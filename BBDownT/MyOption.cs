@@ -43,6 +43,11 @@ internal class MyOption
     internal bool MetadataApply { get; set; }
     internal int ConcurrentMux { get; set; } = 4;
     /// <summary>
+    /// 元数据写回时整集暂存文件所在的目录, 仅当它与目标文件不同卷才生效。
+    /// internal: 同 MetadataApply/ConcurrentMux, 不该让 HTTP 任务在本地任意路径建目录写大文件。
+    /// </summary>
+    internal string ScratchDir { get; set; } = "";
+    /// <summary>
     /// 只更新 bbdown.json 元数据, 不调 playurl、不写任何媒体文件; 与 update-downloaded 配合可迁移旧目录。
     /// </summary>
     public bool JsonOnly { get; set; }

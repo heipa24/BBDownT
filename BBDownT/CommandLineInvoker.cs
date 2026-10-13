@@ -41,6 +41,7 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> MetadataExport = new(["--export-metadata", "-em"], "已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)");
     private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用");
     private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "--apply-metadata 时同时运行的 ffmpeg 数量, 默认4, 取值1-16; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
+    private static readonly Option<string> ScratchDir = new(["--scratch-dir", "-sd"], "元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)");
     private static readonly Option<bool> JsonOnly = new(["--json-only"], "仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
     private static readonly Option<bool> ForceHttp = new(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS(默认开启)");
     private static readonly Option<bool> DownloadDanmaku = new(["--download-danmaku", "-dd"], "下载弹幕");
@@ -161,6 +162,7 @@ internal static class CommandLineInvoker
             if (parseResult.HasOption(MetadataExport)) option.MetadataExport = parseResult.GetValueForOption(MetadataExport)!;
             if (parseResult.HasOption(MetadataApply)) option.MetadataApply = parseResult.GetValueForOption(MetadataApply)!;
             if (parseResult.HasOption(ConcurrentMux)) option.ConcurrentMux = parseResult.GetValueForOption(ConcurrentMux)!;
+            if (parseResult.HasOption(ScratchDir)) option.ScratchDir = parseResult.GetValueForOption(ScratchDir)!;
             if (parseResult.HasOption(JsonOnly)) option.JsonOnly = parseResult.GetValueForOption(JsonOnly)!;
             if (parseResult.HasOption(ForceHttp)) option.ForceHttp = parseResult.GetValueForOption(ForceHttp)!;
             if (parseResult.HasOption(DownloadDanmaku)) option.DownloadDanmaku = parseResult.GetValueForOption(DownloadDanmaku)!;
@@ -244,6 +246,7 @@ internal static class CommandLineInvoker
         MetadataExport,
         MetadataApply,
         ConcurrentMux,
+        ScratchDir,
         JsonOnly,
         ForceHttp,
         DownloadDanmaku,

@@ -1391,7 +1391,10 @@ partial class Program
         if (ShouldRefreshExistingMetadata(myOption, savePath))
         {
             Log($"{savePath}已存在, 正在更新元数据...");
-            if (RefreshExistingMetadata(myOption, savePath, desc, title, author, episodeId, coverPath, lang, subtitleInfo, points, pubTime))
+            // 就地解析而不是把 MediaScratch 一路穿到这条链上: 同一个(暂存目录, 目标卷)只判一次并记忆,
+            // 于是每个视频只是一次查表, 但拿到的一定是这个文件真正要落的那块卷
+            var scratch = MediaScratch.Resolve(myOption.ScratchDir, Path.GetDirectoryName(savePath)!);
+            if (RefreshExistingMetadata(myOption, savePath, desc, title, author, episodeId, coverPath, lang, subtitleInfo, points, pubTime, scratch: scratch))
             {
                 Log($"{savePath}元数据更新完成");
             }
@@ -1426,8 +1429,20 @@ partial class Program
     internal static bool RefreshExistingMetadata(
         MyOption myOption, string savePath, string desc, string title, string author, string episodeId,
         string coverPath, string lang, List<Subtitle> subtitleInfo, List<ViewPoint>? points, long pubTime,
-        Func<string[], string?>? readProbe = null, Func<IEnumerable<string>, int>? runFfmpeg = null)
+        Func<string[], string?>? readProbe = null, Func<IEnumerable<string>, int>? runFfmpeg = null,
+        MediaScratch? scratch = null)
     {
+        // 要重写整集才要求暂存盘腾地方; 一次 stat 换掉一整轮 ffprobe + ffmpeg, 写满的盘上不至于白跑
+        if (scratch is not null)
+        {
+            var payload = new FileInfo(savePath).Length;
+            if (!scratch.HasRoomFor(payload))
+            {
+                LogError($"{savePath}未刷新: 暂存盘 {scratch.Directory} 的余量放不下这一集"
+                    + $"(约需 {FormatFileSize(MediaScratch.RequiredSpaceFor(payload))}), 原文件未改动");
+                return false;
+            }
+        }
         // 刷新关闭了元数据继承, 原文件里 --lang/字幕/作者拿不到的标签(音频语言、字幕标题、章节)
         // 要先读回来, 否则一次刷新就把它们洗成 und/空。
         var original = MediaProbe.ReadTags(savePath, readProbe);
@@ -1439,7 +1454,7 @@ partial class Program
                 subtitleInfo, myOption.AudioOnly, points, pubTime, myOption.SimplyMux, original, runFfmpeg,
                 faststart: !myOption.NoFaststart);
             return code != 0 ? code : StagedDurationDiffers(original?.DurationSeconds ?? 0, staged, readProbe) ? 1 : 0;
-        });
+        }, scratch);
     }
 
     /// <summary>
@@ -1450,7 +1465,7 @@ partial class Program
     /// </summary>
     internal static bool ApplyMetadataFromSidecar(MetadataSidecar sidecar, bool faststart = true,
         CancellationToken cancel = default, Func<string[], string?>? readProbe = null,
-        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg = null)
+        Func<IEnumerable<string>, CancellationToken, int>? runFfmpeg = null, MediaScratch? scratch = null)
     {
         var plan = sidecar.BuildMuxPlan();
         return MediaOutput.Write(sidecar.VideoPath, staged =>
@@ -1460,7 +1475,7 @@ partial class Program
                 plan.Chapters.ToList(), plan.PubTime, plan.SimplyMux, plan.Preserved,
                 runFfmpeg is null ? null : args => runFfmpeg(args, cancel), faststart, cancel);
             return code != 0 ? code : StagedDurationDiffers(sidecar.DurationSeconds, staged, readProbe) ? 1 : 0;
-        });
+        }, scratch);
     }
 
     /// <summary>
