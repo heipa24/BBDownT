@@ -575,12 +575,7 @@ internal partial class Program
         }
         if (myOption.NoPaddingPageNum)
         {
-            LogWarn("--no-padding-page-num 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式");
-            if (string.IsNullOrEmpty(myOption.FilePattern) && string.IsNullOrEmpty(myOption.MultiFilePattern))
-            {
-                MultiPageDefaultSavePath = MultiPageDefaultSavePath.Replace("<pageNumberWithZero>", "<pageNumber>");
-                LogWarn($"已切换至 -M \"{MultiPageDefaultSavePath}\"");
-            }
+            LogWarn("--no-padding-page-num 已被弃用且不再起作用: 默认模板本就不补零, 需要补零请用 -M 指定 <pageNumberWithZero>");
         }
         if (myOption.BandwithAscending)
         {

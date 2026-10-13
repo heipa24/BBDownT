@@ -147,7 +147,7 @@ Options:
                                                                默认为: <videoTitle>
   -M, --multi-file-pattern <multi-file-pattern>                使用内置变量自定义多P存储文件名:
   
-                                                               默认为: <videoTitle>/[P<pageNumberWithZero>]<pageTitle>
+                                                               默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
@@ -221,7 +221,7 @@ Options:
 <videoTitle>[<dfn>]
 
 --multi-file-pattern
-<videoTitle>/[P<pageNumberWithZero>]<pageTitle>[<dfn>]
+<videoTitle>/[P<pageNumber>]<pageTitle>[<dfn>]
 
 #下面设置下载多个分P时，每个分P的下载间隔为2秒
 --delay-per-page
@@ -297,6 +297,8 @@ BBDownT --migrate
 `<publishDate>`|收藏夹/番剧/合集发布时间(yyyy-MM-dd_HH-mm-ss)
 `<videoDate>`|视频发布时间(分P视频发布时间与`<publishDate>`相同)
 `<apiType>`|API类型（TV/APP/INTL/WEB）
+
+默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，序号**不补零**。`<pageNumberWithZero>` 的补零宽度取自当次接口取到的分P总数的位数，因此番剧更新集数跨过 9→10 时同一集会拼出另一个文件名，"已存在则跳过"的检查随之失效而把整集重下一遍（旧版曾默认使用它，这就是重复文件的来源）；默认模板改用 `<pageNumber>` 后与分P总数无关，追更不会再因更新集数而改名重下。确实需要补零对齐（纯字典序的排序器会把 `[P10]` 排在 `[P1]` 前面）时，自己带上 `-M "<videoTitle>/[P<pageNumberWithZero>]<pageTitle>"`，并注意同一目录每次都用同一个模板。
 
 </details>
 
@@ -519,9 +521,9 @@ BBDownT ud "D:\Anime" --apply-metadata -cm 4
 
 ```
 D:\Anime\某番剧\
-    [P03]某番剧.mp4
-    [P03]某番剧.meta.json          # 元数据本体
-    [P03]某番剧.meta\
+    [P3]某番剧.mp4
+    [P3]某番剧.meta.json          # 元数据本体
+    [P3]某番剧.meta\
         cover.jpg
         sub-1.srt
 ```
@@ -621,7 +623,7 @@ BBDownT ud "D:\Anime" --only-show-info
 - `--json-only` 是迁移模式：只把各目录的 `bbdown.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥；根命令 `BBDownT <视频> --json-only` 也可以单独为一个视频登记元数据。
 - 独占模式下记载的集号若在当前接口里已经不存在（撤集、`ss` 重新映射到别的季、目录改名），只会告警跳过该集，不影响该目录的其余分P。
 
-执行位置由传入的目录决定，恒为"含 `bbdown.json` 的目录的父目录"：默认多P模板把成品写在 `视频标题\[P01]分P标题.mp4` 下，只有在这个父目录里执行才会命中既有成品并跳过。因此把番剧目录本身传给 `ud` 与把它的父目录传给 `ud` 是等价的，后者只是会顺带处理兄弟目录。
+执行位置由传入的目录决定，恒为"含 `bbdown.json` 的目录的父目录"：默认多P模板把成品写在 `视频标题\[P1]分P标题.mp4` 下，只有在这个父目录里执行才会命中既有成品并跳过。因此把番剧目录本身传给 `ud` 与把它的父目录传给 `ud` 是等价的，后者只是会顺带处理兄弟目录。
 
 追更时如果上游改了标题、或自定义的 `-F`/`-M` 与当初下载时不一致，程序会拼出另一个文件名而认不出既有成品，从而重下一遍；保持与当初一致的模板就不会出现这种情况。`--apply-metadata` 不受这条影响：它按 sidecar 里记的文件名定位，与当前模板无关（但视频改名后需要重新 `--export-metadata`）。
 

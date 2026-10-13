@@ -74,9 +74,11 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ## 执行目录不变式
 
-`ExecDir` 恒为"含 `bbdown.json` 的目录的父目录"。默认多P模板是 `<videoTitle>/[P<pageNumberWithZero>]<pageTitle>`，成品写在 `<父>/<标题>/` 下，`bbdown.json` 就在其中；只有 CWD 为父目录时 `ShouldUseMuxedOutputCache` 才命中既有成品，"跳过已下完的集"才成立。
+`ExecDir` 恒为"含 `bbdown.json` 的目录的父目录"。默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，成品写在 `<父>/<标题>/` 下，`bbdown.json` 就在其中；只有 CWD 为父目录时 `ShouldUseMuxedOutputCache` 才命中既有成品，"跳过已下完的集"才成立。
 
-因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——追更时应保持与当初一致的模板。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
+默认模板过去用 `<pageNumberWithZero>`，而它的补零宽度是 `pagesCount.ToString().Length`（`Program.cs` 里 `pagesCount = vInfo.PagesInfo.Count`）——番剧更新集数跨过 9→10 就换宽度，同一集拼出另一个文件名，"已存在"检查失效而重下一遍（追更时集数一直在长，所以番剧最容易踩）。改用 `<pageNumber>` 后文件名与分P总数无关，这条漂移路径从源头消失；仍用 `-M` 自选 `<pageNumberWithZero>` 的用户得自己保证每次模板一致。
+
+因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——自定义模板时应保持与当初一致，否则会重下一遍。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
 
 逐目录串行，目录间等待 `--delay-per-video`（ud 没写该参数时由 `UpdateDownloadedBinder` 补成 3 秒默认，见 `UpdateDownloaded.DefaultDirectoryDelaySeconds`）；单项失败只计数不中断，末尾抛 `InvalidOperationException` 汇总，错误展示与根命令共用 `Program.RunWithFailureReportingAsync`。
 

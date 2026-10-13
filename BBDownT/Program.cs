@@ -28,7 +28,9 @@ partial class Program
 {
     private static readonly string BACKUP_HOST = "upos-sz-mirrorcoso1.bilivideo.com";
     public static string SinglePageDefaultSavePath { get; set; } = "<videoTitle>";
-    public static string MultiPageDefaultSavePath { get; set; } = "<videoTitle>/[P<pageNumberWithZero>]<pageTitle>";
+    // 默认模板刻意不用 <pageNumberWithZero>: 它的补零宽度取自当次抓取的分P总数,
+    // 番剧更新集数跨过 9->10 时同一集会被拼成另一个文件名, 于是"已存在"检查失效而重下一遍。
+    public static string MultiPageDefaultSavePath { get; set; } = "<videoTitle>/[P<pageNumber>]<pageTitle>";
 
     public static readonly string APP_DIR = Path.GetDirectoryName(Environment.ProcessPath)!;
 

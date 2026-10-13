@@ -52,6 +52,23 @@ public class PageDownloadPlanTests
         Assert.Empty(PageDownloadPlan.Create(info, new(), [], "s", "m").Pages);
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(120)]
+    public void DefaultMultiPageName_StaysTheSameWheneverEpisodeCountGrows(int pagesCount)
+    {
+        // 补零宽度取自 pagesCount 的位数, 于是番剧更新集数跨过 9->10 时同一集会拼出另一个文件名,
+        // "已存在"检查失效而重下一遍。默认模板不补零, 这条不变式就是它的回归护栏。
+        Assert.DoesNotContain("pageNumberWithZero", Program.MultiPageDefaultSavePath);
+
+        var page = new Page(1, "10", "cid", "", "1 遗忘的过去", 1, "", 0);
+        var path = Program.FormatSavePath(
+            Program.MultiPageDefaultSavePath, "时光代理人 第三季", null, null, page, pagesCount, "WEB", 0);
+
+        Assert.Equal("时光代理人 第三季/[P1]1 遗忘的过去.mp4", path);
+    }
+
     private static VInfo Info(int count) => new()
     {
         Title = "Video", Desc = "", Pic = "", PubTime = 0,
