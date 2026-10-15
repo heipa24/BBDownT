@@ -22,9 +22,9 @@ static partial class BBDownTMuxer
 
     // 非 --debug 时只要 error 级: 输出小且都是真问题, 便于失败时随调试信息一起补打;
     // --debug 下放宽到 verbose 以便看完整过程
-    private static string[] FfmpegLogArgs() => ["-v", Config.DEBUG_LOG ? "verbose" : "error"];
+    internal static string[] FfmpegLogArgs() => ["-v", Config.DEBUG_LOG ? "verbose" : "error"];
 
-    private static int RunExe(string app, IEnumerable<string> args, bool customBin = false,
+    internal static int RunExe(string app, IEnumerable<string> args, bool customBin = false,
         System.Threading.CancellationToken cancel = default)
     {
         int code = 0;
@@ -67,7 +67,7 @@ static partial class BBDownTMuxer
         return code;
     }
 
-    private static string FormatCommandForLog(IEnumerable<string> args)
+    internal static string FormatCommandForLog(IEnumerable<string> args)
     {
         return string.Join(" ", args.Select(QuoteForLog));
     }

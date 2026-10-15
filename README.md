@@ -109,8 +109,9 @@ Options:
   --skip-cover                                                 跳过封面下载
   --metadata-only                                              输出文件已存在时仅更新其元数据(标题/描述/封面/章节/字幕)，不重新下载或重编码音视频流；会保留原文件已有的音频语言/字幕标题等标签，接口只返回试看片段时先校验原文件为完整正片再刷新(需要 ffprobe)
   -em, --export-metadata                                       已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)
+  -eml, --export-metadata-local                                与 --export-metadata 产出同样的外挂元数据, 但一个字都不从接口取: 标题/简介/UP 主/发布时间取视频容器里已有的标签, 章节取文件里已有的, 封面与内嵌字幕用 ffmpeg 从流里抽成文件; 不登录、不联网、不读 bbdown.json, 任何来源的视频都能处理, 容器里没有的字段退回用文件名(需要 ffprobe 与 ffmpeg; 只处理 mp4 家族容器 .mp4/.m4a/.m4v, 因为只有它们能被 --apply-metadata 原样写回, 其余扩展名只告警跳过; 位图字幕(pgs/dvd/dvb)转 srt 需要 OCR, 有一条就整批字幕都不导, 写回时原字幕流会被逐字保留; 只与 update-downloaded 配合使用)
   -am, --apply-metadata                                        不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用
-  -cm, --concurrent-mux <concurrent-mux>                       --apply-metadata 时同时运行的 ffmpeg 数量, 默认4, 取值1-16; 机械盘或NAS上并发越高越可能变慢, 建议1-2
+  -cm, --concurrent-mux <concurrent-mux>                       同时运行的 ffmpeg 数量, 默认4, 取值1-16: --apply-metadata 写回与 --export-metadata-local 抽封面/字幕时都按它并发; 机械盘或NAS上并发越高越可能变慢, 建议1-2
   -sd, --scratch-dir <scratch-dir>                             元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)
   --json-only                                                  仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频
   --force-http                                                 下载音视频时强制使用HTTP协议替换HTTPS(默认开启)
@@ -182,7 +183,7 @@ Commands:
   login                        通过APP扫描二维码以登录您的WEB账号
   logintv                      通过APP扫描二维码以登录您的TV账号
   serve                        以服务器模式运行
-  ud, update-downloaded <dir>  按各目录 bbdown.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdown.json 不下载; --export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多
+  ud, update-downloaded <dir>  按各目录 bbdown.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdown.json 不下载; --export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; --export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdown.json
 ```
 
 `login`/`logintv` 除继承上面的全局参数外，还各自带有两个二维码呈现参数（`BBDownT login --help` 的节选）：
@@ -562,6 +563,49 @@ D:\Anime\某番剧\
 </details>
 
 <details>
+<summary>不从接口取，只从视频文件本身取 (--export-metadata-local / -eml)</summary>
+
+---
+
+`--export-metadata` 的产物形态与 `--apply-metadata` 的消费方式完全不变，只把**数据源**从 B 站接口换成视频文件自己：ffprobe 读容器与流标签、读章节，ffmpeg 把封面那条 `attached_pic` 流和内嵌字幕流抽成文件。于是不登录、不联网、不需要 `bbdown.json`，任何来源的视频都能处理。
+
+```bash
+# 先看会动哪些文件、每个文件到底有没有封面和字幕可抽（干跑只要 ffprobe，不需要 ffmpeg）
+BBDownT ud "D:\Anime" --export-metadata-local --only-show-info
+
+# 导出：一个字都不从接口取，全部来自文件本身
+BBDownT ud "D:\Anime" --export-metadata-local
+
+# 手改 .meta.json（或换掉 .meta\cover.jpg、往 .meta\ 里加 sub-2.srt 并在 subtitles 里登记）
+# 然后照常写回
+BBDownT ud "D:\Anime" --apply-metadata
+```
+
+**两个导出的分工**：
+
+| | `--export-metadata` | `--export-metadata-local` |
+|---|---|---|
+| 标题/分P名/简介/UP 主 | B 站接口（`VideoInfo`/分P） | 容器里已有的 `title`/`album`/`comment`/`artist` |
+| 章节 | `view_points` → 播放响应分段 → 文件里的章节 | 只有文件里已有的章节 |
+| 封面 | 下载接口给的图 | 从 `attached_pic` 流抽出来 |
+| 字幕 | 字幕接口下载 | 从内嵌字幕流抽出来 |
+| 范围 | `bbdown.json` 记过的分P | 目录树里所有 mp4 家族文件 |
+| 网络 | 要（登录态、接口） | 完全不要 |
+| 需要的二进制 | ffprobe | ffprobe **和** ffmpeg（抽流） |
+
+字段映射是写回规则 `BuildContainerWrites` 的逆运算，所以对一个本来就带着这些标签的文件，导出后紧接着 `--apply-metadata` 会被判成"已是最新"：一次 ffmpeg 都不起，实测那一步只读一次文件头就返回。**它不会替你补全信息**——文件里没有的简介、UP 主、分P标题，它给不出，那要用 `--export-metadata`。它的用处是：离线环境刷新、把元数据取出来看一眼、以及"导出 → 手改 → 写回"这个编辑闭环，顺带把第三方文件的标签补齐到 mp4 的规范键位上。
+
+**只处理 `.mp4` / `.m4a` / `.m4v`**：写回侧固定按 mp4 容器封装（`-f mp4`），给 `.mkv`/`.webm`/`.mp3` 导出 sidecar，一旦被 `--apply-metadata` 消费就是把容器原地换掉——那是转格式，不是刷元数据。所以这类文件只告警跳过，需要自行转封装或改用 `--export-metadata`。
+
+**字幕要么全导、要么一条都不导**：写回时只要 sidecar 带了新字幕，旧字幕流就不再被搬运。于是"能抽几条抽几条"会让抽不出的那一条（位图字幕 `pgs`/`dvd`/`dvb` 需要 OCR、未知编码、ffmpeg 失败）在写回后从视频里**消失**。反过来，sidecar 里 `subtitles` 为空时，写回会把原字幕流连同它的语言与轨名**逐字搬回去**，完全无损。所以只要有一条还原不了就整批不导，并点名是哪一条。同理，字幕轨的 `language`+`名称` 必须能还原成本程序写进去时用的那个语言键——只对得上语言码而对不上轨名（说明这条轨不是本程序写的）也一律不导，免得把原作者起的轨名改掉。想要逐字保住字幕轨，`--skip-subtitle` 比让它导出来更直接。
+
+**封面的安全门**：只在"恰好两条视频流、且 `attached_pic` 排在最后一条"时才导封面。写回有封面时只保留主流再加新封面，若封面排在 `v:0` 而正片在 `v:1`，抽它写回就会把正片丢掉。判不过就不导，此时写回把两条视频流原样保留。
+
+**与其他参数的关系**：与 `--export-metadata`、`--apply-metadata` 三者互斥（同一个流程的三步，每次只给一个），也不能与 `--metadata-only`/`--json-only` 同给；只用于 `ud`（按目录树扫描，不接受视频链接）。`--skip-cover`/`--skip-subtitle` 在这里表示"不抽对应素材"。`-cm` 同样管它的并发（抽封面/抽字幕是 ffmpeg 进程）。`--scratch-dir` 用不上——导出只写小 JSON 与抽出来的素材。`--simply-mux` 会被记进 sidecar 并在写回时生效，而它的语义就是"清空标签"，所以 `-eml --simply-mux` 产出的 sidecar 写回会把文件里的用户标签清掉，这是这个开关本来的意思，不是 bug。中断与幂等：按一次 Ctrl+C 已写出的 sidecar 全留、重跑接着做；某个文件的 sidecar 还没过期（视频没被换过、也没在导出后被改写过、素材文件都还在）时会跳过它，所以中途打断后重跑不会把整库再抽一遍。
+
+</details>
+
+<details>
 <summary>追更已下载的番剧 (update-downloaded / ud)</summary>
 
 ---
@@ -619,15 +663,15 @@ BBDownT ud "D:\Anime" --only-show-info
 - 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕，`--danmaku-only` 则无条件刷。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
 - 入选目录若标记为全集下载（或旧文件的分P数大于1），追更会自动按 `-p ALL` 执行以取到新集；显式传入的 `-p` 优先。
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdown.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。
-- `--export-metadata` 与 `--metadata-only` 一样只处理记载过的分P（并优先按 `pages[].file` 记的成品文件名定位），只是产物是视频外部的 sidecar 而不是重写视频；`--apply-metadata` 不读 `bbdown.json`，而是扫描目录树里所有 `.meta.json` 并发写回，两个参数互斥、也不能与 `--metadata-only`/`--json-only` 同用。详见上一节。
+- `--export-metadata` 与 `--metadata-only` 一样只处理记载过的分P（并优先按 `pages[].file` 记的成品文件名定位），只是产物是视频外部的 sidecar 而不是重写视频；`--apply-metadata` 不读 `bbdown.json`，而是扫描目录树里所有 `.meta.json` 并发写回；`--export-metadata-local` 同样扫整棵目录树里的视频文件（不要求 `bbdown.json`），只是数据源换成文件本身。三个参数互斥、也不能与 `--metadata-only`/`--json-only` 同用。详见上两节。
 - `--json-only` 是迁移模式：只把各目录的 `bbdown.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥；根命令 `BBDownT <视频> --json-only` 也可以单独为一个视频登记元数据。
 - 独占模式下记载的集号若在当前接口里已经不存在（撤集、`ss` 重新映射到别的季、目录改名），只会告警跳过该集，不影响该目录的其余分P。
 
 执行位置由传入的目录决定，恒为"含 `bbdown.json` 的目录的父目录"：默认多P模板把成品写在 `视频标题\[P1]分P标题.mp4` 下，只有在这个父目录里执行才会命中既有成品并跳过。因此把番剧目录本身传给 `ud` 与把它的父目录传给 `ud` 是等价的，后者只是会顺带处理兄弟目录。
 
-追更时如果上游改了标题、或自定义的 `-F`/`-M` 与当初下载时不一致，程序会拼出另一个文件名而认不出既有成品，从而重下一遍；保持与当初一致的模板就不会出现这种情况。`--apply-metadata` 不受这条影响：它按 sidecar 里记的文件名定位，与当前模板无关（但视频改名后需要重新 `--export-metadata`）。
+追更时如果上游改了标题、或自定义的 `-F`/`-M` 与当初下载时不一致，程序会拼出另一个文件名而认不出既有成品，从而重下一遍；保持与当初一致的模板就不会出现这种情况。`--apply-metadata` 与 `--export-metadata-local` 不受这条影响：前者按 sidecar 里记的文件名定位，后者直接扫目录树里的视频文件，都与当前模板无关（但视频改名后需要重新导出）。
 
-逐目录串行执行，目录之间等待 `--delay-per-video`（ud 不写该参数时默认 3 秒）；单个目录失败只记录并继续，结束时汇总"共 N 个目录，成功 n，失败 f，耗时 t"，有失败则以非零码退出。旧版 `bbdown.json` 在首次追更后会被自动补写上新字段。`--apply-metadata` 是唯一不按这套节奏执行的模式：它一次扫描整棵目录树、按 `-cm` 并发，不等待 `--delay-per-video`（没有接口要限速）。
+逐目录串行执行，目录之间等待 `--delay-per-video`（ud 不写该参数时默认 3 秒）；单个目录失败只记录并继续，结束时汇总"共 N 个目录，成功 n，失败 f，耗时 t"，有失败则以非零码退出。旧版 `bbdown.json` 在首次追更后会被自动补写上新字段。`--apply-metadata` 与 `--export-metadata-local` 是不按这套节奏执行的模式：它们一次扫描整棵目录树、按 `-cm` 并发，不等待 `--delay-per-video`（没有接口要限速）。
 
 **大会员过期后的迁移**：`bbdown.json` 的全部字段要么来自视频/番剧详情接口（`media`、分P 的 `cid`/`title`/`dur`），要么来自本地命令行参数（`download`），都不经过受会员权限限制的播放接口。因此大会员时期下载的目录，会员过期后用 `BBDownT ud <目录> --json-only` 也能完整迁移到新结构；`--metadata-only` 对这类目录同样可用（接口只返回试看片段时会先用 ffprobe 校验既有文件是完整正片再刷新）。唯一拿不到的是流级字段（`quality`/`fps`/`codecs`），已有旧值会保留、没有则缺省，不影响追更。
 
@@ -695,7 +739,7 @@ API详细请参考[json-api-doc.md](./json-api-doc.md)
 |---|---|
 | 下载视频链接（多分P） | 打印 `已中断：完成 n/m 个分P，剩余 k 个未开始`；已完成且已混流的文件照旧跳过 |
 | `ud` 追更 / 个人空间批量 | 打印完成/剩余的目录（投稿）数，未开始的目录一个都没被碰过 |
-| `--export-metadata` / `--apply-metadata` | sidecar 与已完成文件全留，重跑同一条命令从断点继续 |
+| `--export-metadata` / `--export-metadata-local` / `--apply-metadata` | sidecar 与已完成文件全留，重跑同一条命令从断点继续 |
 | 多线程分片下载 | 已下完的分片与其续传校验器原地保留，只丢掉本次没下完的部分 |
 | `serve` | 解除监听、掐掉在跑的任务（状态记为"已按 Ctrl+C 中断"）、队列里没启动的不再启动，并打印三类计数 |
 | `login` / `logintv` | 停止扫码轮询，删除临时二维码图片，**不写任何 Cookie** |

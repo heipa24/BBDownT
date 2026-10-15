@@ -338,15 +338,17 @@ internal static class MetadataApply
 
     /// <summary>
     /// 写回路径绕开了 SetUpWork, 因此这里要自己把 ffmpeg/ffprobe 定好: 在扇出之前一次, worker 内只读。
+    /// --export-metadata-local 共用这条定位(它同样不进 SetUpWork), 只是干跑时可以只要 ffprobe。
     /// </summary>
-    private static void ResolveBinaries(MyOption parent, Func<string, string?> findBinary)
+    internal static void ResolveBinaries(MyOption parent, Func<string, string?> findBinary,
+        string ffmpegHint = "找不到可执行的ffmpeg文件, --apply-metadata 需要 ffmpeg", bool requireFfmpeg = true)
     {
         if (!string.IsNullOrEmpty(parent.FFmpegPath) && File.Exists(parent.FFmpegPath))
             BBDownTMuxer.FFMPEG = parent.FFmpegPath;
-        if (string.IsNullOrEmpty(BBDownTMuxer.FFMPEG) || !File.Exists(BBDownTMuxer.FFMPEG))
+        if (requireFfmpeg && (string.IsNullOrEmpty(BBDownTMuxer.FFMPEG) || !File.Exists(BBDownTMuxer.FFMPEG)))
         {
             var binPath = findBinary("ffmpeg");
-            if (string.IsNullOrEmpty(binPath)) throw new Exception("找不到可执行的ffmpeg文件, --apply-metadata 需要 ffmpeg");
+            if (string.IsNullOrEmpty(binPath)) throw new Exception(ffmpegHint);
             BBDownTMuxer.FFMPEG = binPath;
         }
 

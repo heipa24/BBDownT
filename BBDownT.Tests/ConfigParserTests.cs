@@ -79,10 +79,11 @@ public class ConfigParserTests
     }
 
     /// <summary>
-    /// 外挂元数据两个步骤加并发数都要能写进配置文件: 白名单来自 OptionAliases, 漏注册就会整条配置被判无效。
+    /// 三个 sidecar 开关加并发数都要能写进配置文件: 白名单来自 OptionAliases, 漏注册就会整条配置被判无效。
     /// </summary>
     [Theory]
     [InlineData("-em", "--export-metadata")]
+    [InlineData("-eml", "--export-metadata-local")]
     [InlineData("-am", "--apply-metadata")]
     public async Task ConfigFile_SidecarMetadataAliases_AreRecognisedAndMerged(string alias, string longName)
     {

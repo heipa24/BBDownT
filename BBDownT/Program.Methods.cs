@@ -793,17 +793,25 @@ internal partial class Program
         {
             LogDebug("--export-metadata 只把元数据写到视频外部的 sidecar, 不改动任何视频文件, 也不调 playurl");
         }
+        if (myOption.MetadataExportLocal)
+        {
+            LogDebug("--export-metadata-local 一个字都不从接口取: 元数据全部从视频文件本身读(ffprobe 标签/章节, ffmpeg 抽封面与字幕), 不改动任何视频文件");
+        }
         if (myOption.MetadataApply && myOption.UseMP4box)
         {
             LogDebug("--apply-metadata 始终使用 ffmpeg 写回元数据, 不受 --use-mp4box 影响");
+        }
+        if (myOption.MetadataExportLocal && myOption.UseMP4box)
+        {
+            LogDebug("--export-metadata-local 抽封面/字幕始终使用 ffmpeg, 不受 --use-mp4box 影响");
         }
         if (!string.IsNullOrWhiteSpace(myOption.ScratchDir) && myOption.SkipMux)
         {
             LogDebug("--scratch-dir 只影响元数据写回时的整集暂存位置, 与 --skip-mux 同时使用时没有封装可做, 用不到");
         }
-        if (!string.IsNullOrWhiteSpace(myOption.ScratchDir) && myOption.MetadataExport)
+        if (!string.IsNullOrWhiteSpace(myOption.ScratchDir) && (myOption.MetadataExport || myOption.MetadataExportLocal))
         {
-            LogDebug("--export-metadata 只写小 JSON 与封面/字幕, 刻意不走 --scratch-dir, 免得为几百字节拷一遍盘");
+            LogDebug("--export-metadata/--export-metadata-local 只写小 JSON 与封面/字幕, 刻意不走 --scratch-dir, 免得为几百字节拷一遍盘");
         }
         // json-only 只更新 bbdown.json, 其余独占模式都没有执行机会, 显式忽略避免误解
         if (myOption.JsonOnly && (myOption.DanmakuOnly || myOption.MetadataOnly || myOption.SubOnly

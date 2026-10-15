@@ -38,6 +38,11 @@ internal class MyOption
     /// </summary>
     internal bool MetadataExport { get; set; }
     /// <summary>
+    /// 与 MetadataExport 产出同样的 sidecar, 但数据源只有本地文件本身(ffprobe 读标签/章节, ffmpeg 抽封面与字幕),
+    /// 不调任何接口也不登录。按目录树扫描, 因此同样 internal: 不该成为 HTTP 任务可设置的字段。
+    /// </summary>
+    internal bool MetadataExportLocal { get; set; }
+    /// <summary>
     /// 把 --export-metadata 导出的 sidecar 并发写回视频, 不走网络也不探测原文件。只用于 update-downloaded。
     /// </summary>
     internal bool MetadataApply { get; set; }

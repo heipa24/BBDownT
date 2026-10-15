@@ -139,8 +139,26 @@ public class CommandLineInvokerTests
     }
 
     [Fact]
-    public async Task NoFaststartOption_IsRegisteredBoundAndOffByDefault()
+    public async Task UpdateDownloaded_BindsLocalExportAlias()
     {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, _) =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        }));
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(["ud", "D:\\anime", "-eml"]));
+
+        Assert.NotNull(boundOption);
+        Assert.True(boundOption!.MetadataExportLocal);
+        Assert.False(boundOption.MetadataExport);
+        Assert.False(boundOption.MetadataApply);
+    }
+
+    [Fact]
+    public async Task NoFaststartOption_IsRegisteredBoundAndOffByDefault()    {
         var defaults = await BindAsync([]);
         var explicitValue = await BindAsync(["--no-faststart"]);
 

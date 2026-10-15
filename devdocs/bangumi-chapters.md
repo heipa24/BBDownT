@@ -8,6 +8,7 @@
 - 结果落在 `ParsedResult.ExtraPoints`，由 `Program` 在分P 没有 `view_points` 时赋给 `p.points`（`BBDownT\Program.cs:805-808`、`:1072`），最终由 `BBDownTUtil.GetFFmpegMetaString` 写成 `[CHAPTER]` 元数据。
 - `--export-metadata` 走**同一套三层顺序**（`Program.Methods.cs` 的 `ExportOnePageSidecar`：`view_points` → 播放响应的分段 → 文件已有章节），且只在 `view_points` 为空时才发这次播放接口。漏掉中间那层时番剧会一路退到"文件已有章节"，把改名之前写入的 `正片`/空标题原样抄进 sidecar，写回后看起来"什么都没刷新"——这就是 2026-10-13 那次修复的内容。实测响应里的分段与是否登录、是否试看无关，会员过期同样能取到。
 - 接口只返回空分段（或字段不可用）时**不写任何章节**，不会退化成一条覆盖全片的章节。
+- `--export-metadata-local` **不参与**这三层顺序：它的章节只有第三层（文件里已有的），这是刻意的——本地导出不该为了章节去读一次播放响应，那会让它重新依赖登录态和网络，而这个参数存在的理由就是"一个字都不从接口取"。别把上面那条 `clip_info` 逻辑"修"到它身上。代价要说明白：文件里原本写着 `正片` 时，`-eml` 会把 `正片` 原样搬进 sidecar，紧接着的 `--apply-metadata` 会判"已是最新"而什么都不改；要把中文 `正片` 刷成英文 `Main`，用的是 `--export-metadata`（它会走第二层），不是 `-eml`。
 
 ## 实测数据（2026-10-12）
 

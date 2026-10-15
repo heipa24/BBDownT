@@ -230,7 +230,8 @@ public class ChapterMetadataTests
         Assert.Equal("2.000000", probe.RootElement.GetProperty("format").GetProperty("duration").GetString());
     }
 
-    private static string RunTool(string executable, params string[] arguments)
+    // 复用给别的真 ffmpeg 回归(如 MetadataExportLocalRoundTripTests): 造素材与复核都靠它
+    internal static string RunTool(string executable, params string[] arguments)
     {
         var start = new ProcessStartInfo(executable)
         {

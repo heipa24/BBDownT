@@ -420,6 +420,11 @@ public class UpdateDownloadedTests : IDisposable
         Assert.False(UpdateDownloaded.IsArtifactOnlyUpdate(new MyOption { MetadataApply = true }));
 
     [Fact]
+    public void IsArtifactOnlyUpdate_LocalExportIsNotAnArtifactRefresh() =>
+        // 与 --apply-metadata 一样: 它按目录树扫描, 不该被"有没有记过分P"这道门筛掉
+        Assert.False(UpdateDownloaded.IsArtifactOnlyUpdate(new MyOption { MetadataExportLocal = true }));
+
+    [Fact]
     public void Validate_RejectsSidecarModeCombinations()
     {
         Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, MetadataApply = true }));
@@ -431,6 +436,23 @@ public class UpdateDownloadedTests : IDisposable
         Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExport = true, SubOnly = true }));
         Assert.NotNull(UpdateDownloaded.Validate(new MyOption { ConcurrentMux = 0 }));
         Assert.NotNull(UpdateDownloaded.Validate(new MyOption { ConcurrentMux = 20 }));
+        // 本地导出是同一个流程的另一种"导出", 与另两个开关同样互斥
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption
+        {
+            MetadataExportLocal = true,
+            MetadataApply = true
+        }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption
+        {
+            MetadataExportLocal = true,
+            MetadataExport = true
+        }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption
+        {
+            MetadataExportLocal = true,
+            MetadataOnly = true
+        }));
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { MetadataExportLocal = true, JsonOnly = true }));
     }
 
     [Theory]
@@ -438,6 +460,23 @@ public class UpdateDownloadedTests : IDisposable
     [InlineData(false, true)]
     public void Validate_AllowsEachSidecarStepOnItsOwn(bool export, bool apply) =>
         Assert.Null(UpdateDownloaded.Validate(new MyOption { MetadataExport = export, MetadataApply = apply }));
+
+    [Fact]
+    public void Validate_AllowsLocalExportOnItsOwn() =>
+        Assert.Null(UpdateDownloaded.Validate(new MyOption { MetadataExportLocal = true }));
+
+    [Fact]
+    public async Task RunAsync_LocalExport_DispatchesToTreeScan_AndNeverRunsTheDownloadPath()
+    {
+        var runs = 0;
+        var failure = await Record.ExceptionAsync(() => UpdateDownloaded.RunAsync(
+            new MyOption { MetadataExportLocal = true }, root,
+            _ => { runs++; return Task.CompletedTask; }));
+
+        // 扫描根目录里没有 mp4 就直接收工: 既不重放每个目录的下载, 也不要求 bbdown.json
+        Assert.Null(failure);
+        Assert.Equal(0, runs);
+    }
 
     [Fact]
     public async Task RunAsync_Apply_DispatchesToSidecarScan_AndNeverRunsTheDownloadPath()

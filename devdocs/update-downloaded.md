@@ -86,18 +86,19 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 实现日期：2026-10-13。动机是 `ud --metadata-only` 太慢：它把"取元数据"和"重写视频"绑在一次执行里，每个文件都要整读一遍再写出第二份完整容器（`-c copy` 只是不重编码，搬运照旧），`-movflags faststart` 还要再重写一遍全文件，前后各加一次 ffprobe，而且全程串行、目录之间默认等 10 秒。
 
-| | `--export-metadata` (`-em`) | `--apply-metadata` (`-am`) |
-|---|---|---|
-| 网络 | view/season + 章节 + 字幕 + 封面；**不调 playurl 取流地址**，但番剧在 `view_points` 为空时会读一次播放响应取 `clip_info` 分段 | 零 |
-| ffprobe | 原文件一次（结果落进 sidecar） | 每文件一次只读文件头的比对（`MetadataFingerprint`）+ 暂存文件时长守卫 |
-| 写视频 | 从不 | 每文件 ffmpeg `-c copy` 重封装 |
-| 调度 | 逐目录串行，沿用 `--delay-per-video` | `(目录 × 文件)` 扁平扇出，`--concurrent-mux` 限并发 |
+| | `--export-metadata` (`-em`) | `--export-metadata-local` (`-eml`) | `--apply-metadata` (`-am`) |
+|---|---|---|---|
+| 网络 | view/season + 章节 + 字幕 + 封面；**不调 playurl 取流地址**，但番剧在 `view_points` 为空时会读一次播放响应取 `clip_info` 分段 | 零 | 零 |
+| ffprobe | 原文件一次（结果落进 sidecar） | 原文件一次，含 `codec_name` 与 `disposition.attached_pic` | 每文件一次只读文件头的比对（`MetadataFingerprint`）+ 暂存文件时长守卫 |
+| ffmpeg | 不需要 | 抽封面与内嵌字幕（每文件 1+N 次） | 每文件 `-c copy` 重封装 |
+| 写视频 | 从不 | 从不 | 每文件一次 |
+| 调度 | 逐目录串行，沿用 `--delay-per-video` | 单棵目录树扇出，`--concurrent-mux` 限并发 | `(目录 × 文件)` 扁平扇出，`--concurrent-mux` 限并发 |
 
 ### 参数
 
 三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdownJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
 
-校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em` 与 `-am` 互斥；两者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它按目录扫描，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写）。
+校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em`/`-eml`/`-am` 三者互斥（同一个流程的三步，实现里收成一次 `sidecarSteps` 计数，免得两两列规则长成一堆分支）；三者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 与 `-eml` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它们按目录扫描整棵目录树，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写），`-eml + --use-mp4box` 同理（抽流只有 ffmpeg 会做）。
 
 ### sidecar 形态
 
@@ -164,6 +165,46 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 **投递是可取消的**：`Deliver` 手写 1MB 分块循环而不是 `Stream.CopyTo`，因为取消检查必须落在同一个 1.36GB 文件内部（`CombineMultipleFilesIntoSingleFile` 的先例只在文件之间检查）；它读环境式 `CallCancel.Token`（同 `MediaOutput` 深处没有 token 参数的处境），所以没给 `Write` 加第四个参数。被打断时抛 `OperationCanceledException`，`MetadataApply.ApplyOne` 为此补了 `catch (OperationCanceledException) when (cancel.IsCancellationRequested) → Outcome.Interrupted`，否则中断路径的"在跑被掐断"计数会漏。拷贝后不做 `Flush(true)`：与今天一致（ffmpeg 自己的写也没强制刷盘）、rename 是日志型元数据操作、暂存按定义不在 SMR 上。
 
 **测试口径**：CI 只有一个卷，所以 `MediaScratch.Resolve` 在 CI 上只能测到"什么时候不该用"（同卷/不可写/空白 → null）与拷贝、余量算法本身；`MediaScratch.ForDirectory` 跳过卷判定，让单测能在同一个临时卷上跑完整套"跨目录暂存 + 拷回 + 同卷改名"，它另带 `freeSpaceProbe` 与 `deliver` 两个注入位（半截拷贝与拷贝失败只有注入能造出来）。真跨卷由 `ScratchMuxFactAttribute` 门控：需要 `BBDOWN_SCRATCH_TEST_DIR` + ffmpeg/ffprobe + 该目录与 `Path.GetTempPath()` 真的不同根，否则 Skip——它是唯一能抓"跨卷 `File.Move` 退化"的用例，本机已用真 200MB mp4 端到端验证过（标签/章节/时长齐全、两处 `.partial` 事后皆空、模拟硬杀残留下次运行各自被清）。
+
+## 本地导出（--export-metadata-local / -eml）
+
+实现日期：2026-10-15。`-em` 的元数据来自 B 站接口，于是三类文件它处理不了：从未被 BBDown 写过的第三方视频、当前无网络/无登录态的环境、以及"把手头这份文件的元数据取出来、改完再塞回去"的离线编辑需求。`-eml` 形式与产物与 `-em` 完全一致（同一个 `MetadataSidecar`、同一套 `.meta.json` + `.meta/`、`MetadataApply.cs` 的消费逻辑一行没改），只把数据源换成文件本身：ffprobe 读容器/流标签与章节，ffmpeg 抽封面与内嵌字幕流。
+
+### 为什么导出也要 ffmpeg，而 `-em` 不要
+
+`-em` 的封面和字幕是接口给的 URL，下载即可；`-eml` 的这两样是容器里的**流**，必须用 ffmpeg 把它们抽成文件。所以它需要 ffmpeg 与 ffprobe 两个二进制，但仍**不改动视频**。定位复用 `MetadataApply.ResolveBinaries`（提为 internal，把写死那句提示抽成参数），在扇出之前一次；`--only-show-info` 干跑只做 ffprobe，因此那道 ffmpeg 门跳过（纯 ffprobe 的机器也能预览）。**刻意没改** `NeedsMuxer`/`FindBinaries`/`SpaceBatchDownload.IsExportOnly`：`-eml` 和 `-am` 一样在 `UpdateDownloaded.RunAsync` 里 `ResolveTargets` 之前分派，从不进 `SetUpWork`，那条链上的二进制定位与它无关。
+
+### 字段映射是 `BuildContainerWrites` 的逆运算（本节的验收标准）
+
+`BBDownMuxMetadata.cs` 的写出规则是单射可逆的：`episodeId == ""` 时只写 `title`；否则写 `title=episodeId` + `album=title`；`comment` 与 `description` 同写 desc；`artist` 非空才写；`a:0 language` 非空才写；`creation_time` 由 `pubTime` 秒数按 `...Z` 写出。`MetadataExportLocal.BuildSidecar` 逐条读回来（看到 `album` 就把 `title`/`album` 对调回 EpisodeTitle/Title；描述按 `comment`→`description`→`synopsis`；语言取 `a:0` 且把 mp4 的占位 `und` 当没有；`creation_time` 无偏移时按 UTC 理解）。
+
+于是对一个本来就带着这些标签的文件，`-eml` 之后紧接 `-am` 必然被 `MetadataFingerprint.Compare`（比对方向是"期望 ⊆ 现状"）判成"已是最新"，一次 ffmpeg 都不起。真 ffmpeg 实测过：`容器标签 6 项、流标签 6 项、章节 2 个全部一致`，视频 md5 与 mtime 一字不变。**这条不靠断言字面量维持，靠 `MetadataExportLocalRoundTripTests` 用 lavfi 现造的成片跑完整往返维持**；改动 `BuildContainerWrites` 或 `BuildSidecar` 任何一侧都要看它是否还绿。
+
+它因此不是"补全信息"的工具：文件里没有的简介、UP 主、分P标题它给不出。它的用处是离线导出、手工编辑 sidecar 再写回、以及把第三方文件的标签规范化补齐到 mp4 的规范键位。
+
+### 三条无损门
+
+导出的 sidecar 会被 `-am` 消费，而封装侧的几个分支会让"少导一项"变成"删掉一项"，所以导出侧必须保守：
+
+- **只收 mp4 家族容器**（`.mp4/.m4a/.m4v`）。`BBDownTMuxer.UpdateMetadata` 固定 `-f mp4` 输出，给 `.mkv/.webm/.mov/.mp3` 导出的 sidecar 一旦被写回，容器会被原地换成 mp4——那是转格式。这类文件在枚举阶段就告警跳过，连 ffprobe 都不起。不限**来源**，只限**能被无损写回的容器**。
+- **字幕全有或全无**。`BBDownTMuxer.cs:319` `if (usableSubs.Count == 0) -map 0:s?`：一条都不导时原字幕流连同标签被 `-c:s copy` 逐字搬运；导了 N 条（N>0）时旧字幕流整体丢弃。所以只要有一条不能精确还原（位图字幕 `hdmv_pgs/dvd_subtitle/dvb_subtitle/xsub` 转 srt 需要 OCR、未知编码、ffmpeg 失败、或语言标签还原不出 lan 键）就整批不导，并点名是哪一条；单条抽失败时已抽成的几条一并删掉，绝不留"素材在、清单没记"的半份状态。lan 键的反查按 `(ISO 码, 显示名)` **整对**匹配：只对得上码而对不上名，说明这条轨不是本程序写的，硬还原会把原作者起的轨名改掉。
+- **封面只在"恰好两条视频流、`attached_pic` 排在最后一条"时才导**。`BBDownTMuxer.cs:317` 有封面时 `-map 0:v:0?` 只留主流再加新封面，若封面在 `v:0` 而正片在 `v:1`，写回会把正片丢掉。判不过就 `CoverFileName=""`，写回于是走 `-map 0:v?` 把两条视频流原样保留——宁可少一个可编辑的封面文件，不可丢正片。
+
+另外**附属目录永远是"先写临时、再整体改名"**：`<名>.meta.tmp-<guid>` 里抽完，全部成功后才 `Delete(target)` + `Directory.Move`。反过来（先删旧的再抽）中途崩掉会让旧 sidecar 指向已消失的封面，而 `BuildMuxPlan()` 把 `File.Exists == false` 静默当成"本次没有封面"，一次 `-am` 就把封面洗掉了——那是真实的数据退化。孤儿 `.meta.tmp-*` 由扫描阶段清扫，沿用 `MediaOutput.SweepStaleStaged` 的纪律（严格匹配命名形状 + 一分钟新鲜度 + 只删不抛）。
+
+### 探测扩项为什么加在 ReadTags 而不是新起一次探测
+
+`MediaProbe.ReadTags` 的 `-show_entries` 加了 `stream=index,codec_name,codec_type` 与 `stream_disposition=attached_pic`，`StreamTag` 补 `CodecName`/`AttachedPic` 两个**带默认值的尾字段**（所有既有位置构造与 sidecar JSON 都不受影响，`MetadataSidecarIO.Version` 仍是 1，新字段不落盘）。另起一次 `DetectCoverStream` 会破"每个文件只读一次文件头"这条不变式，更糟的是要复制第二份"按 codec_type 分组的序号"——`IndexInType` 是 `-map 0:v:N`、`-metadata:s:X:N` 与 `MetadataFingerprint.present` 三处共用的编号口径，两处各自解析一旦漂号，`-eml` 会抽错流而指纹看不出来。注意 `JsonElement.TryGetProperty` 在未初始化节点上会抛 `InvalidOperationException` 而不是返回 false，所以 `disposition` 必须先验 `ValueKind`（老文件与别的调用方都不带这个对象）。
+
+### 扫描与调度
+
+`MetadataExportLocal.Collect` 与 `MetadataApply.Collect` 方向相反（那里"有 sidecar 才找视频"，这里"有视频就产 sidecar"），所以不复用。幂等跳过这里敢用 mtime 而 `MetadataApply` 刻意不用：那边判"导出后视频是否被换过"（拷贝会白刷 mtime，误报率高，只用 size）；这边判"自上次导出后有没有再被写过"，`updatedAt` 取的是导出那一刻，mtime 早于它就必然没被写过，方向上偏保守（只会多跑一次，不会误当已导出现），再叠 size 与素材存在性三道闸门。同目录有 `bbdown.json` 时按 `pages[].file` 命中顺带填 `sourceUrl`/`page`（纯本地、读不出就留空），但**它的缺失绝不改变处理范围**。
+
+扇出照 `MetadataApply.FanOutAsync` 的形状（`Parallel.ForEachAsync` + `Math.Clamp(ConcurrentMux,1,16)`，`--debug` 强制串行，每 worker 成块日志）。全程绝对路径、不 chdir，每个工作单元"一个视频 → 它自己的 sidecar 与附属目录"，零共享文件，因此并发安全；`-cm` 的既有语义（NAS/机械盘建议 1-2）同样适用。不做暂存盘预检：产物只是几百 KB 的 srt 与几十 KB 的图，空间预检收益为 0。
+
+**与 `-em` 的章节三层链无关**：`-eml` 的章节只有第三层（文件里已有的），这是刻意的——本地导出不该为了章节去读一次播放响应。别把 `-em` 的 `clip_info` 逻辑"修"过来（见 `devdocs/bangumi-chapters.md`）。
+
+**测试口径**：单测用假 ffprobe JSON 喂 `readProbe`、`Func<IEnumerable<string>, CancellationToken, int>` 桩替掉抽流（`MetadataExportLocalTests`，37 例，覆盖字段映射、三条无损门、容器门、幂等、干跑、缺 ffmpeg）。真 ffmpeg 的往返在 `MetadataExportLocalRoundTripTests`，复用 `ChapterMuxFact` 门控与 lavfi 现场造素材（正片 + 尾部 `attached_pic` 封面 + 中文字幕 + 两个中文章节 + 全套容器标签），断言"导出 → 写回是 no-op"与"手改 sidecar → 写回后章节/封面标记/字幕轨名/音频语言都还在"。
 
 ## 命令行基础设施改动
 

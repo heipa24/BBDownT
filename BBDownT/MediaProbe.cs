@@ -26,9 +26,28 @@ internal static class MediaProbe
 
     internal sealed record Tag(string Key, string Value);
 
-    internal sealed record StreamTag(string CodecType, int IndexInType, List<Tag> Tags);
+    /// <param name="IndexInType">按 codec_type 分组的序号, 即 ffmpeg 的 v:N/a:N/s:N, 不是 ffprobe 的 index</param>
+    /// <param name="CodecName">ffprobe 的 codec_name(mjpeg/hdmv_pgs_subtitle/...), 未知编码为空</param>
+    /// <param name="AttachedPic">该视频流是封面而非正片</param>
+    internal sealed record StreamTag(string CodecType, int IndexInType, List<Tag> Tags,
+        string CodecName = "", bool AttachedPic = false)
+    {
+        /// <summary>取这条流上的标签(不区分大小写); 缺失或空白返回 null。</summary>
+        internal string? TagValue(string key) =>
+            Tags.FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.OrdinalIgnoreCase)) is
+                { } found && !string.IsNullOrWhiteSpace(found.Value) ? found.Value : null;
+    }
 
-    internal sealed record FileTags(double DurationSeconds, List<Tag> FormatTags, List<StreamTag> Streams, List<ViewPoint> Chapters);
+    internal sealed record FileTags(double DurationSeconds, List<Tag> FormatTags, List<StreamTag> Streams, List<ViewPoint> Chapters)
+    {
+        /// <summary>按容器标签键取用户数据(不区分大小写); 缺失或空白返回 null。</summary>
+        internal string? FormatTag(string key) =>
+            FormatTags.FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.OrdinalIgnoreCase)) is
+                { } found && !string.IsNullOrWhiteSpace(found.Value) ? found.Value : null;
+
+        internal IEnumerable<StreamTag> StreamsOf(string codecType) =>
+            Streams.Where(stream => string.Equals(stream.CodecType, codecType, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// 取容器总时长(秒); ffprobe 不可用或读不出时返回 null
@@ -49,12 +68,16 @@ internal static class MediaProbe
     }
 
     /// <summary>
-    /// 一次取回时长、容器标签、各流标签与章节, 免得刷新流程重复拉起 ffprobe
+    /// 一次取回时长、容器标签、各流标签(含编码名与封面标记)与章节, 免得刷新流程重复拉起 ffprobe。
+    /// 抽封面/抽字幕要用 codec_name 与 disposition.attached_pic, 这两项只有本地导出模式用得到,
+    /// 但探测必须与 ReadTags 同源: 另起一次探测就会有第二份"按类型分组的序号", 一旦与这里漂号,
+    /// -map 0:v:N 就会抽错流, 而指纹比对看不出来。
     /// </summary>
     internal static FileTags? ReadTags(string path, Func<string[], string?>? read = null)
     {
         var json = Probe(path,
-            ["format=duration", "format_tags", "stream=index,codec_type", "stream_tags", "chapter=start_time,end_time", "chapter_tags"],
+            ["format=duration", "format_tags", "stream=index,codec_name,codec_type", "stream_tags",
+             "stream_disposition=attached_pic", "chapter=start_time,end_time", "chapter_tags"],
             read);
         if (json is null) return null;
         try
@@ -66,9 +89,10 @@ internal static class MediaProbe
             foreach (var stream in Children(root, "streams"))
             {
                 var type = stream.TryGetProperty("codec_type", out var found) ? found.GetString() ?? "" : "";
+                var codec = stream.TryGetProperty("codec_name", out var name) ? name.GetString() ?? "" : "";
                 perType.TryGetValue(type, out var ordinal);
                 perType[type] = ordinal + 1;
-                streams.Add(new StreamTag(type, ordinal, TagsOf(stream)));
+                streams.Add(new StreamTag(type, ordinal, TagsOf(stream), codec, IsFlagSet(stream, "attached_pic")));
             }
             var chapters = new List<ViewPoint>();
             foreach (var chapter in Children(root, "chapters"))
@@ -123,6 +147,25 @@ internal static class MediaProbe
 
     private static string? FirstTagValue(JsonElement node, string key) =>
         TagsOf(node).FirstOrDefault(tag => string.Equals(tag.Key, key, StringComparison.OrdinalIgnoreCase))?.Value;
+
+    /// <summary>
+    /// 读 stream.disposition 里的一个开关。没有 disposition 对象就是没设过——注意 JsonElement.TryGetProperty
+    /// 在未初始化的节点上会直接抛异常而不是返回 false, 所以必须先看 ValueKind(老文件与别的 -show_entries
+    /// 调用方都不会带这个对象来)。数字与字符串两种写法都认, 老 ffprobe 输出过 "attached_pic": "1"。
+    /// </summary>
+    private static bool IsFlagSet(JsonElement stream, string name)
+    {
+        var disposition = Child(stream, "disposition");
+        if (disposition.ValueKind != JsonValueKind.Object
+            || !disposition.TryGetProperty(name, out var value)) return false;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => !value.TryGetInt32(out var number) || number != 0,
+            JsonValueKind.String => int.TryParse(value.GetString(), out var text) ? text != 0
+                : bool.TryParse(value.GetString(), out var flag) && flag,
+            _ => false
+        };
+    }
 
     private static double ParseSeconds(JsonElement node, string property) =>
         node.TryGetProperty(property, out var value)

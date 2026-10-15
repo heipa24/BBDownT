@@ -31,20 +31,24 @@ internal static class UpdateDownloaded
 
     internal static string? Validate(MyOption option)
     {
-        if (option.SubOnly) return "--sub-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--apply-metadata 与 --json-only";
-        if (option.CoverOnly) return "--cover-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--apply-metadata 与 --json-only";
+        if (option.SubOnly) return "--sub-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--export-metadata-local/--apply-metadata 与 --json-only";
+        if (option.CoverOnly) return "--cover-only 不能与 update-downloaded 同时使用, 追更只支持 --danmaku-only、--metadata-only、--export-metadata/--export-metadata-local/--apply-metadata 与 --json-only";
         if (option.VideoOnly || option.AudioOnly) return "--video-only/--audio-only 不能与 update-downloaded 同时使用: 已存在的成品文件会被直接跳过, 没有可更新的内容";
         if (option.DownloadAll) return "--download-all 与 update-downloaded 不能同时使用";
         if (option.Interactive) return "update-downloaded 逐目录自动执行, 不支持 --interactive";
         if (option.DanmakuOnly && option.MetadataOnly) return "--danmaku-only 与 --metadata-only 不能同时使用";
         if (option.JsonOnly && (option.DanmakuOnly || option.MetadataOnly))
             return "--json-only 只更新 bbdown.json, 不能与 --danmaku-only/--metadata-only 同时使用";
-        if (option.MetadataExport && option.MetadataApply)
-            return "--export-metadata 与 --apply-metadata 是同一个流程的两步, 请分开执行: 先只导出, 再只写回";
-        if ((option.MetadataExport || option.MetadataApply) && option.MetadataOnly)
-            return "--metadata-only 与 --export-metadata/--apply-metadata 不能同时使用: 后两者是它的分步替代";
-        if (option.JsonOnly && (option.MetadataExport || option.MetadataApply))
-            return "--json-only 只更新 bbdown.json, 不能与 --export-metadata/--apply-metadata 同时使用";
+        // 三个 sidecar 开关是同一个流程的三步, 两两列规则会长成 3×N 条, 收成一次计数
+        var sidecarSteps = (option.MetadataExport ? 1 : 0)
+            + (option.MetadataExportLocal ? 1 : 0)
+            + (option.MetadataApply ? 1 : 0);
+        if (sidecarSteps > 1)
+            return "--export-metadata/--export-metadata-local/--apply-metadata 是同一个流程的三步, 请分开执行: 每次只给一个";
+        if (sidecarSteps > 0 && option.MetadataOnly)
+            return "--metadata-only 与 --export-metadata/--export-metadata-local/--apply-metadata 不能同时使用: 后三者是它的分步替代";
+        if (option.JsonOnly && sidecarSteps > 0)
+            return "--json-only 只更新 bbdown.json, 不能与三个 sidecar 开关同时使用";
         if (option.MetadataApply && option.SkipMux)
             return "--apply-metadata 的作用就是重新封装写回, 不能与 --skip-mux 同时使用";
         if (option.ConcurrentMux is < 1 or > 16)
@@ -54,7 +58,8 @@ internal static class UpdateDownloaded
 
     /// <summary>
     /// 追更的独占产物刷新模式：只对已下载过的分P动手，不去取新集。
-    /// --apply-metadata 不在其中：它按 sidecar 扫描整个目录树，既不读 bbdown.json 也不走下载链路。
+    /// --apply-metadata 与 --export-metadata-local 不在其中：它们在 RunAsync 里就按目录树分派掉了，
+    /// 既不读 bbdown.json 也不走下载链路，算进来只会让 IsEligibleDirectory 凭空多一道"没有记录就跳过"的门。
     /// </summary>
     internal static bool IsArtifactOnlyUpdate(MyOption option) => option.DanmakuOnly || option.MetadataOnly || option.MetadataExport;
 
@@ -212,12 +217,19 @@ internal static class UpdateDownloaded
         // 必须在任何一次 chdir 之前定住扫描根: 每个子任务都会把 CurrentDirectory 切到 ExecDir
         var scanDir = ResolveScanDir(parent, dir);
 
-        // --apply-metadata 按 sidecar 扫描整棵目录树: 不读 bbdown.json、不走网络、不进混流以外的下载链路,
-        // 因此不参与 ResolveTargets/Scan/BuildChild, 也不等待 --delay-per-video(没有接口要限速)。
+        // --apply-metadata 与 --export-metadata-local 按目录扫描整棵目录树: 不读 bbdown.json、不走网络、
+        // 不进混流以外的下载链路, 因此不参与 ResolveTargets/Scan/BuildChild, 也不等待 --delay-per-video
+        // (没有接口要限速)。
         if (parent.MetadataApply)
         {
             Log($"写回扫描根目录: {Path.GetFullPath(scanDir)}");
             await MetadataApply.RunAsync(parent, scanDir);
+            return;
+        }
+        if (parent.MetadataExportLocal)
+        {
+            Log($"本地导出扫描根目录: {Path.GetFullPath(scanDir)}");
+            await MetadataExportLocal.RunAsync(parent, scanDir);
             return;
         }
 
