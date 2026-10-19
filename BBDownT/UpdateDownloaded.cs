@@ -177,6 +177,9 @@ internal static class UpdateDownloaded
             }
         }
         child.DownloadDanmaku = WillRefreshDanmaku(parent, metadata);
+        // ud 的语义就是刷新弹幕: 已存在的弹幕文件也要重新下载覆盖, 与 DownloadDanmaku 是否开启无关
+        // (--danmaku-only 的 child 同样置真, 保证 ud --danmaku-only 每次都拿新弹幕)
+        child.RefreshExistingDanmaku = true;
         if (IsArtifactOnlyUpdate(parent))
             child.UpdateRecordedPages = metadata.Pages.Select(page => page.Page).ToList();
         // json-only 是迁移语义: 更新全部分P(含新集), 写回当初发现 bbdown.json 的目录

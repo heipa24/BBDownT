@@ -899,45 +899,60 @@ partial class Program
                 {
                     var danmakuXmlPath = Path.ChangeExtension(savePath, ".xml");
                     var danmakuAssPath = Path.ChangeExtension(savePath, ".ass");
-                    Log("正在下载弹幕Xml文件");
-                    var danmakuUrl = $"https://comment.bilibili.com/{p.cid}.xml";
-                    // 弹幕 XML 是小体积文本资源, aria2 的多连接/续传没有任何收益。
-                    // 且 comment.bilibili.com 恒定返回 Content-Encoding: deflate 而正文是不带
-                    // zlib 头的 raw deflate(服务端无视 Accept-Encoding), aria2 按标准 zlib 头
-                    // inflate 必然失败并报 libz "incorrect header check", 退出码 1。
-                    // 内置下载器(AutomaticDecompression=All)可正常解码, 因此弹幕固定走内置下载器。
-                    await DownloadFileAsync(danmakuUrl, danmakuXmlPath, downloadConfig.WithoutAria2c());
-                    if (!IsUsableDanmakuXml(danmakuXmlPath))
+                    // 常规下载(非 ud)遇到齐全的弹幕文件就不必再下一次; ud 靠 RefreshExistingDanmaku 一律刷新
+                    var skipDanmaku = ShouldSkipDanmakuDownload(myOption, savePath, downloadDanmakuFormats);
+                    if (skipDanmaku)
                     {
-                        LogWarn("弹幕Xml下载结果无效(空文件或不是XML内容), 删除Xml...");
-                        File.Delete(danmakuXmlPath);
+                        var existingFormats = string.Join(", ", downloadDanmakuFormats.Select(f => f.ToString().ToLower()));
+                        Log(existingFormats.Length > 0
+                            ? $"弹幕文件已存在, 跳过下载: {existingFormats}"
+                            : "本次不产出弹幕文件, 跳过下载...");
                     }
-                    else
+
+                    if (!skipDanmaku)
                     {
-                        var danmakus = DanmakuUtil.ParseXml(danmakuXmlPath);
-                        if (danmakus == null)
+                        Log("正在下载弹幕Xml文件");
+                        var danmakuUrl = $"https://comment.bilibili.com/{p.cid}.xml";
+                        // 弹幕 XML 是小体积文本资源, aria2 的多连接/续传没有任何收益。
+                        // 且 comment.bilibili.com 恒定返回 Content-Encoding: deflate 而正文是不带
+                        // zlib 头的 raw deflate(服务端无视 Accept-Encoding), aria2 按标准 zlib 头
+                        // inflate 必然失败并报 libz "incorrect header check", 退出码 1。
+                        // 内置下载器(AutomaticDecompression=All)可正常解码, 因此弹幕固定走内置下载器。
+                        await DownloadFileAsync(danmakuUrl, danmakuXmlPath, downloadConfig.WithoutAria2c());
+                        if (!IsUsableDanmakuXml(danmakuXmlPath))
                         {
-                            Log("弹幕Xml解析失败, 删除Xml...");
+                            LogWarn("弹幕Xml下载结果无效(空文件或不是XML内容), 删除Xml...");
                             File.Delete(danmakuXmlPath);
                         }
-                        else if (danmakus.Length == 0)
+                        else
                         {
-                            Log("当前视频没有弹幕, 删除Xml...");
-                            File.Delete(danmakuXmlPath);
+                            var danmakus = DanmakuUtil.ParseXml(danmakuXmlPath);
+                            if (danmakus == null)
+                            {
+                                Log("弹幕Xml解析失败, 删除Xml...");
+                                File.Delete(danmakuXmlPath);
+                            }
+                            else if (danmakus.Length == 0)
+                            {
+                                Log("当前视频没有弹幕, 删除Xml...");
+                                File.Delete(danmakuXmlPath);
+                            }
+                            else if (downloadDanmakuFormats.Contains(BBDownTDanmakuFormat.Ass))
+                            {
+                                Log("正在保存弹幕Ass文件...");
+                                await DanmakuUtil.SaveAsAssAsync(danmakus, danmakuAssPath);
+                            }
                         }
-                        else if (downloadDanmakuFormats.Contains(BBDownTDanmakuFormat.Ass))
+
+                        // delete xml if possible
+                        if (!downloadDanmakuFormats.Contains(BBDownTDanmakuFormat.Xml) && File.Exists(danmakuXmlPath))
                         {
-                            Log("正在保存弹幕Ass文件...");
-                            await DanmakuUtil.SaveAsAssAsync(danmakus, danmakuAssPath);
+                            File.Delete(danmakuXmlPath);
                         }
                     }
 
-                    // delete xml if possible
-                    if (!downloadDanmakuFormats.Contains(BBDownTDanmakuFormat.Xml) && File.Exists(danmakuXmlPath))
-                    {
-                        File.Delete(danmakuXmlPath);
-                    }
-
+                    // 跳过时也要写: --danmaku-only 的产物就是这些文件, bbdown.json 得认得它们,
+                    // 否则这个目录以后连 ud --danmaku-only 都进不去(没有 danmakuFormats 也没有 pages[])
                     if (myOption.DanmakuOnly)
                     {
                         WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails);
@@ -1331,6 +1346,26 @@ partial class Program
             LogDebug("弹幕Xml校验失败: {0}", ex.Message);
             return false;
         }
+    }
+
+    /// <summary>
+    /// 本次要写出的每种格式的弹幕文件是否都已存在且有效; 齐全就不必再下一次。
+    /// ud 下 myOption.RefreshExistingDanmaku 为真, 那里一律不跳过——刷新弹幕正是 ud 的语义。
+    /// 空文件/损坏的 xml 与空 ass 都算"没有", 走正常下载流程补齐。
+    /// </summary>
+    internal static bool ShouldSkipDanmakuDownload(MyOption myOption, string savePath, BBDownTDanmakuFormat[] formats)
+    {
+        if (myOption.RefreshExistingDanmaku) return false;
+        // 没有要写出的格式(如 -ddf ",")时, 下载了也会被删掉, 直接跳过
+        if (formats.Length == 0) return true;
+        foreach (var format in formats)
+        {
+            var xml = format == BBDownTDanmakuFormat.Xml;
+            var path = Path.ChangeExtension(savePath, xml ? ".xml" : ".ass");
+            // xml 用内容级校验(空文件/gzip 二进制/HTML 错误页都不算), ass 只要求非空
+            if (xml ? !IsUsableDanmakuXml(path) : !IsUsableArtifact(path)) return false;
+        }
+        return true;
     }
 
     internal static void ApplyDashStreamSelection(MyOption myOption, ParsedResult parsedResult)

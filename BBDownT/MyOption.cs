@@ -85,6 +85,13 @@ internal class MyOption
     /// 当前 -F/-M 模板拼出的名字可能与当初下载时不同, 直接按记录名定位才找得到已存在的成片。
     /// </summary>
     internal IReadOnlyDictionary<int, string>? UpdateRecordedFiles { get; set; }
+    /// <summary>
+    /// 即使弹幕文件已存在也重新下载覆盖。只由 update-downloaded 的 BuildChild 置真:
+    /// ud 的语义就是刷新弹幕, 常规下载遇到齐全的弹幕文件应当跳过。
+    /// internal 且刻意不进 ForBatchVideo 的重置表: ServeRequestOptions 继承 MyOption,
+    /// 该标记不能有 HTTP 任务入口(同 BbdownJsonDir/UpdateRecordedPages)。
+    /// </summary>
+    internal bool RefreshExistingDanmaku { get; set; }
     public string Language { get; set; } = "";
     public string? AudioLanguage { get; set; }
     public string UserAgent { get; set; } = "";

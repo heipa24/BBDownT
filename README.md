@@ -99,7 +99,7 @@ Options:
   --simply-mux                                                 精简混流，不增加描述、作者等信息
   --video-only                                                 仅下载视频；与 --audio-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败
   --audio-only                                                 仅下载音频；与 --video-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败
-  --danmaku-only                                               仅下载弹幕
+  --danmaku-only                                               仅下载弹幕；本次要产出的格式都已存在则跳过下载（`ud` 下总是重新下载刷新）
   --sub-only                                                   仅下载字幕
   --cover-only                                                 仅下载封面
   --debug                                                      输出调试日志
@@ -115,7 +115,7 @@ Options:
   -sd, --scratch-dir <scratch-dir>                             元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)
   --json-only                                                  仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频
   --force-http                                                 下载音视频时强制使用HTTP协议替换HTTPS(默认开启)
-  -dd, --download-danmaku                                      下载弹幕
+  -dd, --download-danmaku                                      下载弹幕；本次要产出的格式都已存在则跳过下载（`ud` 下总是重新下载刷新）
   -ddf, --download-danmaku-formats <download-danmaku-formats>  指定需下载的弹幕格式, 用逗号分隔, 可选 xml/ass, 默认: "xml,ass"
   --skip-ai                                                    跳过AI字幕下载(默认开启)
   --subtitle-language <subtitle-language>                      筛选字幕语言，逗号分隔；zh/en 匹配语言族，zh-Hans/ai-zh 精确匹配
@@ -661,6 +661,7 @@ BBDownT ud "D:\Anime" --only-show-info
   - `--danmaku-only` / `--metadata-only` 只处理 `bbdown.json` 里记载过的分P，因此单分P的目录同样会被处理；记载里一个分P都没有则跳过（没有可刷新的产物）。
   - 常规追更要补新集，才要求 `bbdown.json` 记载的分P数量大于 1（旧版文件的证据）**或** `selectPage` 为 `ALL`；显式带上 `-p ALL` **或** `-dd` 时该筛选作废，所有含 `bbdown.json` 的目录都会被处理（`-dd` 对记载过更窄 `-p` 的目录仍不放宽，那等于当初刻意只下了某几集）。
 - 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕，`--danmaku-only` 则无条件刷。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
+- 弹幕不受"文件已存在则跳过"影响：`ud` 下弹幕总是重新下载覆盖（刷新弹幕正是追更的语义），而根命令下 `-dd`/`--danmaku-only` 遇到齐全的弹幕文件会跳过。
 - 入选目录若标记为全集下载（或旧文件的分P数大于1），追更会自动按 `-p ALL` 执行以取到新集；显式传入的 `-p` 优先。
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdown.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。
 - `--export-metadata` 与 `--metadata-only` 一样只处理记载过的分P（并优先按 `pages[].file` 记的成品文件名定位），只是产物是视频外部的 sidecar 而不是重写视频；`--apply-metadata` 不读 `bbdown.json`，而是扫描目录树里所有 `.meta.json` 并发写回；`--export-metadata-local` 同样扫整棵目录树里的视频文件（不要求 `bbdown.json`），只是数据源换成文件本身。三个参数互斥、也不能与 `--metadata-only`/`--json-only` 同用。详见上两节。

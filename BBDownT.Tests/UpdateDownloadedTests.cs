@@ -309,6 +309,26 @@ public class UpdateDownloadedTests : IDisposable
         Assert.False(plain.DownloadDanmaku);
     }
 
+    [Fact]
+    public void BuildChild_MarksEveryChildForDanmakuRefresh()
+    {
+        var danmakuOnly = UpdateDownloaded.BuildChild(new MyOption { DanmakuOnly = true }, Metadata(1), root);
+        var plain = UpdateDownloaded.BuildChild(new MyOption(), Metadata(2, "ALL"), root);
+        var forced = UpdateDownloaded.BuildChild(new MyOption { DownloadDanmaku = true }, Metadata(2, "ALL"), root);
+
+        // 与 DownloadDanmaku 是否开启无关: 只要走 ud, 弹幕文件就必须重新下载覆盖
+        Assert.True(danmakuOnly.RefreshExistingDanmaku);
+        Assert.True(plain.RefreshExistingDanmaku);
+        Assert.True(forced.RefreshExistingDanmaku);
+    }
+
+    [Fact]
+    public void ForBatchVideo_NeverCarriesTheDanmakuRefreshMarker()
+    {
+        // 批量投稿下载与根命令都不在 ud 下: 标记必须留假, 否则它们永远不会跳过已存在的弹幕
+        Assert.False(new MyOption().ForBatchVideo("https://www.bilibili.com/video/av1", root).RefreshExistingDanmaku);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
