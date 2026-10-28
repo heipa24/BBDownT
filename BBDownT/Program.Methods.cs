@@ -83,7 +83,7 @@ internal partial class Program
     /// title/cid/dur/res 为 view 级分P数据(始终可写)。
     /// </summary>
     internal readonly record struct BbdownPageUpdate(
-        int Page, string? Title, string? Cid, int? Dur, string? Res, string? File, string? Xml, string? Ass);
+        int Page, string? Title, string? Cid, int? Dur, string? Res, string? File, string? Xml, string? Ass, string? Proto);
 
     /// <summary>
     /// selectPage 的 ALL 是"这套内容当初按全集下载"的追更凭证，一旦被记下就不该因为某次 -p 3 的单集重跑而降级；
@@ -108,12 +108,14 @@ internal partial class Program
             var baseName = Path.GetFileNameWithoutExtension(savePath);
             var xmlPath = Path.ChangeExtension(savePath, ".xml");
             var assPath = Path.ChangeExtension(savePath, ".ass");
+            var protoPath = Path.ChangeExtension(savePath, ".proto");
 
             var update = new BbdownPageUpdate(
                 p.index, p.title, p.cid, p.dur, p.res,
                 Path.GetFileName(savePath),
                 File.Exists(xmlPath) ? baseName + ".xml" : null,
-                File.Exists(assPath) ? baseName + ".ass" : null);
+                File.Exists(assPath) ? baseName + ".ass" : null,
+                File.Exists(protoPath) ? baseName + ".proto" : null);
             UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update]);
         }
         catch
@@ -208,6 +210,7 @@ internal partial class Program
                 SetIfHasText(entry, "file", update.File);
                 SetIfHasText(entry, "xml", update.Xml);
                 SetIfHasText(entry, "ass", update.Ass);
+                SetIfHasText(entry, "proto", update.Proto);
                 SetIfHasText(entry, "title", update.Title);
                 SetIfHasText(entry, "cid", update.Cid);
                 SetIfHasText(entry, "res", update.Res);
@@ -278,7 +281,7 @@ internal partial class Program
             }
 
             var details = BbdownPageDetails.From(first, null, null, includeStream: false, myOption);
-            var updates = pages.Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null)).ToList();
+            var updates = pages.Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null)).ToList();
             // 迁移不改写用法标记: selectPage/danmakuFormats 保留目录里的历史值
             UpdateBbdownMetadata(dir, input, ResolvePageTitle(vInfo, first), default, details, updates);
             Log($"已更新 {Path.Combine(dir, BbdownMetadataReader.FileName)}: {updates.Count} 个分P (不下载媒体)");

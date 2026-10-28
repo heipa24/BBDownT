@@ -7,12 +7,13 @@ public enum BBDownTDanmakuFormat
 {
     Xml,
     Ass,
+    Proto,
 }
 
 public static class BBDownTDanmakuFormatInfo
 {
     // 默认
-    public static BBDownTDanmakuFormat[] DefaultFormats = [BBDownTDanmakuFormat.Xml, BBDownTDanmakuFormat.Ass];
+    public static BBDownTDanmakuFormat[] DefaultFormats = [BBDownTDanmakuFormat.Xml, BBDownTDanmakuFormat.Ass, BBDownTDanmakuFormat.Proto];
     public static string[] DefaultFormatsNames = DefaultFormats.Select(f => f.ToString().ToLower()).ToArray();
     // 可选项
     public static string[] AllFormatNames = Enum.GetNames(typeof(BBDownTDanmakuFormat)).Select(f => f.ToLower()).ToArray();
@@ -23,6 +24,7 @@ public static class BBDownTDanmakuFormatInfo
         {
             "xml" => BBDownTDanmakuFormat.Xml,
             "ass" => BBDownTDanmakuFormat.Ass,
+            "proto" => BBDownTDanmakuFormat.Proto,
             _ => BBDownTDanmakuFormat.Xml,
         };
     }

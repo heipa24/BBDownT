@@ -78,6 +78,22 @@ public class BbdownMetadataReaderTests : IDisposable
     }
 
     [Fact]
+    public void Read_PageWithProtoOnly_CountsAsDanmakuArtifact()
+    {
+        var dir = CreateDir("proto", """
+            {
+              "url": "BV1xx411c7mD",
+              "pages": [ { "page": 1, "file": "a.mp4", "proto": "a.proto" } ]
+            }
+            """);
+
+        var metadata = BbdownMetadataReader.TryRead(dir);
+
+        Assert.NotNull(metadata);
+        Assert.True(Assert.Single(metadata.Pages).HasDanmakuArtifact);
+    }
+
+    [Fact]
     public void Read_DuplicatePages_AreKeptOnce()
     {
         var dir = CreateDir("dup", """

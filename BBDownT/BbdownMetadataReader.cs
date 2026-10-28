@@ -52,7 +52,8 @@ internal static class BbdownMetadataReader
                     pages.Add(new BbdownPage(
                         page,
                         ReadString(pageObj, "file"),
-                        ReadString(pageObj, "xml") is not null || ReadString(pageObj, "ass") is not null));
+                        ReadString(pageObj, "xml") is not null || ReadString(pageObj, "ass") is not null
+                        || ReadString(pageObj, "proto") is not null));
                 }
             }
 

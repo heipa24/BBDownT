@@ -159,6 +159,15 @@ public static class HTTPUtil
         return htmlCode;
     }
 
+    /// <summary>
+    /// 获取二进制响应(弹幕 seg.so 等 protobuf 接口); 与文本版本共用同一套 cookie/UA/412/网络重试。
+    /// </summary>
+    public static async Task<byte[]> GetWebSourceBytesAsync(string url)
+    {
+        using var webResponse = (await SendWebRequestAsync(HttpMethod.Get, url, null, sendCookie: true)).EnsureSuccessStatusCode();
+        return await webResponse.Content.ReadAsByteArrayAsync();
+    }
+
     internal static async Task<string> GetAuthenticatedWebSourceAsync(string url)
     {
         using var webResponse = (await SendWebRequestAsync(

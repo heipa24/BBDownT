@@ -1,6 +1,9 @@
 ﻿using static BBDownT.Core.Logger;
+using System.Net;
 using System.Text;
 using System.Xml;
+using BBDownT.Core.Protobuf;
+using BBDownT.Core.Util;
 
 namespace BBDownT.Core;
 
@@ -66,6 +69,120 @@ public static class DanmakuUtil
             }
         }
         return danmakus.ToArray();
+    }
+
+    /// <summary>单个视频最多请求的弹幕分段数, 防止异常时长导致无限请求。</summary>
+    private const int MaxDanmakuSegments = 1000;
+
+    /// <summary>弹幕分段的时长(秒); 服务端 view 接口的 page_size 固定为 360000ms。</summary>
+    private const int DanmakuSegmentSeconds = 360;
+
+    private static string BuildSegmentUrl(string cid, int segmentIndex) =>
+        $"https://api.bilibili.com/x/v2/dm/web/seg.so?oid={cid}&type=1&segment_index={segmentIndex}";
+
+    /// <summary>
+    /// 下载全部分段弹幕并拼成一个 .proto 文件(protobuf 消息拼接即合并 elems)。
+    /// 返回弹幕条数: 0 表示确实没有弹幕, -1 表示下载/解析失败且没有产出文件。
+    /// 分段数由视频时长推算(6 分钟一段): view 接口的 dm_seg.total 是最大分页数而不是实际段数;
+    /// 时长未知时才退化为逐段探测到空响应/304 为止。
+    /// </summary>
+    public static async Task<int> DownloadProtoAsync(string cid, int durationSeconds, string protoPath)
+    {
+        var tmpPath = protoPath + ".tmp";
+        var count = 0;
+        var failed = false;
+        var knownSegments = durationSeconds > 0
+            ? Math.Min((durationSeconds + DanmakuSegmentSeconds - 1) / DanmakuSegmentSeconds, MaxDanmakuSegments)
+            : -1;
+        try
+        {
+            var dir = Path.GetDirectoryName(protoPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            await using (var output = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                for (var index = 1; ; index++)
+                {
+                    if (knownSegments > 0 && index > knownSegments) break;
+                    if (knownSegments < 0 && index > MaxDanmakuSegments) break;
+
+                    var segment = await FetchSegmentAsync(cid, index);
+                    // 先退出 using 再删临时文件, 否则 Windows 上文件仍被流占用
+                    if (segment is null) { failed = true; break; }
+                    if (segment.Value.Elems == 0)
+                    {
+                        // 时长未知时才把空段当作结束; 已知时长时中间段可能合法为空, 继续往后取
+                        if (knownSegments < 0) break;
+                        continue;
+                    }
+                    await output.WriteAsync(segment.Value.Bytes);
+                    count += segment.Value.Elems;
+                }
+            }
+
+            if (failed) return Fail(tmpPath);
+
+            if (count == 0)
+            {
+                File.Delete(tmpPath);
+                return 0;
+            }
+
+            File.Move(tmpPath, protoPath, true);
+            return count;
+        }
+        catch (Exception ex)
+        {
+            LogDebug("下载弹幕Proto时出现异常: {0}", ex.ToString());
+            return Fail(tmpPath);
+        }
+
+        static int Fail(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// 已产出的 .proto 是否可用: 非空且能解析出至少一条弹幕。
+    /// 与 XML 的内容级校验一致, 避免把空文件/错误页当成完整产物。
+    /// </summary>
+    public static bool IsUsableDanmakuProto(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return false;
+            var bytes = File.ReadAllBytes(path);
+            return bytes.Length > 0 && DmSegMobileReply.Parser.ParseFrom(bytes).Elems.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            LogDebug("弹幕Proto校验失败: {0}", ex.Message);
+            return false;
+        }
+    }
+
+    private static async Task<(byte[] Bytes, int Elems)?> FetchSegmentAsync(string cid, int segmentIndex)
+    {
+        try
+        {
+            var bytes = await HTTPUtil.GetWebSourceBytesAsync(BuildSegmentUrl(cid, segmentIndex));
+            var reply = DmSegMobileReply.Parser.ParseFrom(bytes);
+            LogDebug("弹幕Proto第 {0} 段: {1} 条", segmentIndex, reply.Elems.Count);
+            return (bytes, reply.Elems.Count);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotModified)
+        {
+            // 超出实际分段数时 CDN 以 304+空 body 表示"没有更多", 不是错误
+            LogDebug("弹幕Proto第 {0} 段: 304, 视为空", segmentIndex);
+            return (Array.Empty<byte>(), 0);
+        }
+        catch (Exception ex)
+        {
+            LogDebug("下载弹幕Proto第 {0} 段失败: {1}", segmentIndex, ex.Message);
+            return null;
+        }
     }
 
     /// <summary>

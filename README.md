@@ -116,7 +116,7 @@ Options:
   --json-only                                                  仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频
   --force-http                                                 下载音视频时强制使用HTTP协议替换HTTPS(默认开启)
   -dd, --download-danmaku                                      下载弹幕；本次要产出的格式都已存在则跳过下载（`ud` 下总是重新下载刷新）
-  -ddf, --download-danmaku-formats <download-danmaku-formats>  指定需下载的弹幕格式, 用逗号分隔, 可选 xml/ass, 默认: "xml,ass"
+  -ddf, --download-danmaku-formats <download-danmaku-formats>  指定需下载的弹幕格式, 用逗号分隔, 可选 xml/ass/proto, 默认: "xml,ass,proto"
   --skip-ai                                                    跳过AI字幕下载(默认开启)
   --subtitle-language <subtitle-language>                      筛选字幕语言，逗号分隔；zh/en 匹配语言族，zh-Hans/ai-zh 精确匹配
   --ai-subtitle-policy <ai-subtitle-policy>                    字幕AI策略: exclude/include/prefer-human/only；显式指定时优先于 --skip-ai
@@ -199,6 +199,25 @@ Options:
 ```
 
 # 使用教程
+
+<details>
+<summary>弹幕格式</summary>
+
+---
+
+`-dd` 可以产出三种格式，用 `-ddf` 挑选其中一种或几种，各自的来源互不影响：
+
+| 格式 | 产物 | 来源 |
+| --- | --- | --- |
+| `xml` | `<视频同名>.xml` | `comment.bilibili.com/<cid>.xml`，一次请求 |
+| `ass` | `<视频同名>.ass` | 由上面那次 xml 渲染而来，不额外请求 |
+| `proto` | `<视频同名>.proto` | `api.bilibili.com/x/v2/dm/web/seg.so?oid=<cid>&type=1&segment_index=<n>`，逐段请求后把各段原始 protobuf 顺序拼接成一个 `DmSegMobileReply`（protobuf 消息拼接即合并 `elems`） |
+
+- `proto` 是二进制文件，定义见 `BBDownT.Core/APP/Response/dmseg.proto`，可用 `protoc --decode_raw` 解出全部弹幕。
+- 分段接口不登录也返回 200，但内容是抽样的；未设置 cookie 时程序会提示，登录后才是完整弹幕池。
+- 分段数按视频时长推算（6 分钟一段），超出实际段数的请求返回 304，按空段处理；因此只要求 `proto` 时完全不访问 comment.bilibili.com。
+
+</details>
 
 <details>
 <summary>配置文件 (NEW)</summary>
@@ -622,10 +641,10 @@ BBDownT ud "D:\Anime" --apply-metadata
 | `title` | 视频/番剧标题 |
 | `updatedAt` | 最近一次写入时间（含时区偏移） |
 | `selectPage` | 当初显式传入的 `-p`，如 `ALL`、`1,3-5`；没传过 `-p` 则不写 |
-| `danmakuFormats` | 当初下载的弹幕格式，如 `xml,ass`；没下过弹幕则不写 |
+| `danmakuFormats` | 当初下载的弹幕格式，如 `xml,ass,proto`；没下过弹幕则不写 |
 | `media` | view 级媒体元数据：`aid`、`bvid`、`epid`、`ownerName`、`pubTime`（unix 秒）；只写拿到的键 |
 | `download` | 可重放的下载参数快照：`filePattern`、`multiFilePattern`、`encodingPriority`、`dfnPriority`、`audioLanguage`、`subtitleLanguage`、`aria2c`；默认值（空串/false）不写，缺省即默认 |
-| `pages[]` | 每个分P一条：`page` 分P序号、`file` 成品文件名、`xml`/`ass` 弹幕文件名（磁盘上存在才写）、`title`/`cid`/`dur`/`res` view 级分P数据、`quality`/`fps`/`codecs`/`audioCodecs` 实际选中的流信息（试看响应时不写，保留旧值） |
+| `pages[]` | 每个分P一条：`page` 分P序号、`file` 成品文件名、`xml`/`ass`/`proto` 弹幕文件名（磁盘上存在才写）、`title`/`cid`/`dur`/`res` view 级分P数据、`quality`/`fps`/`codecs`/`audioCodecs` 实际选中的流信息（试看响应时不写，保留旧值） |
 | `extra` | 自由扩展位：程序从不生成也从不删除，供外部脚本使用 |
 
 `ud` 的位置参数是**目录**，不接视频地址；链接一律从各目录的 `bbdown.json` 读取，省略位置参数时依次回落到 `--work-dir` 与当前目录。
@@ -660,7 +679,7 @@ BBDownT ud "D:\Anime" --only-show-info
   - `--json-only`（迁移）只要目录下有可读的 `bbdown.json` 就会被处理，不受"当初按全集下载"的限制。
   - `--danmaku-only` / `--metadata-only` 只处理 `bbdown.json` 里记载过的分P，因此单分P的目录同样会被处理；记载里一个分P都没有则跳过（没有可刷新的产物）。
   - 常规追更要补新集，才要求 `bbdown.json` 记载的分P数量大于 1（旧版文件的证据）**或** `selectPage` 为 `ALL`；显式带上 `-p ALL` **或** `-dd` 时该筛选作废，所有含 `bbdown.json` 的目录都会被处理（`-dd` 对记载过更窄 `-p` 的目录仍不放宽，那等于当初刻意只下了某几集）。
-- 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕，`--danmaku-only` 则无条件刷。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
+- 弹幕刷新需要 `danmakuFormats` 存在（当初用了 `-dd`）**或** 每个分P都记载了 `xml`/`ass`/`proto`（旧版文件的证据）。显式带上 `-dd` 时所有入选目录都会刷弹幕，`--danmaku-only` 则无条件刷。当初带 `-dd` 下载的目录，追更时下的新集会自带弹幕。
 - 弹幕不受"文件已存在则跳过"影响：`ud` 下弹幕总是重新下载覆盖（刷新弹幕正是追更的语义），而根命令下 `-dd`/`--danmaku-only` 遇到齐全的弹幕文件会跳过。
 - 入选目录若标记为全集下载（或旧文件的分P数大于1），追更会自动按 `-p ALL` 执行以取到新集；显式传入的 `-p` 优先。
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdown.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。

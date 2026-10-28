@@ -349,7 +349,7 @@ public class OptionBehaviorTests
         // --danmaku-only 也会让 SetUpWork 把 downloadDanmaku 置真, 同样算"下过弹幕"
         var markers = Program.BuildBbdownMarkers(new MyOption { DanmakuOnly = true }, true, BBDownTDanmakuFormatInfo.DefaultFormats);
 
-        Assert.Equal("xml,ass", markers.DanmakuFormats);
+        Assert.Equal("xml,ass,proto", markers.DanmakuFormats);
     }
 
     [Theory]
