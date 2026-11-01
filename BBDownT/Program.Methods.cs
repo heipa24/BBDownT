@@ -1167,6 +1167,10 @@ internal partial class Program
     /// </summary>
     internal static PageRetryDecision DecidePageRetry(Exception error, int ordinaryRetries, int transientRetries)
     {
+        // 404 等客户端错误请求本身无效, 重试无意义, 直接放弃重传
+        if (NetworkRetry.IsNonRetryableClientError(error))
+            return new PageRetryDecision(false, 0, 0);
+
         if (NetworkRetry.IsTransientNetworkError(error))
         {
             var attempt = transientRetries + 1;

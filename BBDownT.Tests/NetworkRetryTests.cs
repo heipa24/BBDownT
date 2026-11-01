@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 
 using BBDownT.Core.Util;
@@ -21,9 +22,22 @@ public class NetworkRetryTests
     [InlineData("invalid")]
     [InlineData("canceled")]
     [InlineData("other")]
+    [InlineData("notFound")]
     public void IsTransientNetworkError_IgnoresProtocolAndRealCancellation(string kind)
     {
         Assert.False(NetworkRetry.IsTransientNetworkError(Failure(kind)));
+    }
+
+    [Fact]
+    public void IsTransientNetworkError_Treats404AsNonRetryable()
+    {
+        Assert.False(NetworkRetry.IsTransientNetworkError(Failure("notFound")));
+    }
+
+    [Fact]
+    public void IsTerminalDownloadError_Treats404AsTerminal()
+    {
+        Assert.True(NetworkRetry.IsTerminalDownloadError(Failure("notFound")));
     }
 
     [Fact]
@@ -161,6 +175,49 @@ public class NetworkRetryTests
     }
 
     [Fact]
+    public async Task RunWithNetworkRetryAsync_DoesNotRetry404()
+    {
+        var attempts = 0;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => NetworkRetry.RunWithNetworkRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw Failure("notFound");
+            },
+            _ => Task.CompletedTask,
+            "获取网页内容"));
+
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task RunWithDownloadRetryAsync_DoesNotRetry404()
+    {
+        var attempts = 0;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => NetworkRetry.RunWithDownloadRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw Failure("notFound");
+            },
+            _ => Task.CompletedTask,
+            5,
+            "下载分片 0"));
+
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public void DecidePageRetry_DoesNotRetry404()
+    {
+        var decision = Program.DecidePageRetry(Failure("notFound"), 0, 0);
+
+        Assert.False(decision.ShouldRetry);
+    }
+
+    [Fact]
     public async Task CancellationEscapesTheRetryLoopInsteadOfBeingRetried()
     {
         // Ctrl+C 掐断正在飞的请求, 抛出的正是 TaskCanceledException —— 与 HttpClient 超时同类型。
@@ -239,6 +296,9 @@ public class NetworkRetryTests
         "canceled" => new OperationCanceledException(),
         "unsupported" => new NotSupportedException("Range request is not supported."),
         "invalid" => new InvalidDataException("响应不是合法 JSON"),
+        "notFound" => new HttpRequestException(
+            "Response status code does not indicate success: 404 (Not Found).",
+            null, HttpStatusCode.NotFound),
         _ => new InvalidOperationException("其他")
     };
 }

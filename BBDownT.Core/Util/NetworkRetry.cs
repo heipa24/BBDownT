@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using static BBDownT.Core.Logger;
 
@@ -39,10 +40,19 @@ internal static class NetworkRetry
         return false;
     }
 
+    /// <summary>
+    /// 不应触发重传的客户端错误。当前仅 HTTP 404 Not Found:
+    /// 请求本身已失效, 重试不会成功, 只会浪费重试预算与退避时间。
+    /// </summary>
+    internal static bool IsNonRetryableClientError(Exception error) =>
+        error is HttpRequestException { StatusCode: HttpStatusCode.NotFound };
+
     private static bool IsNetworkError(Exception error) => error switch
     {
         TaskCanceledException => true,
         OperationCanceledException => false,
+        // 404 是客户端错误, 不算网络瞬时故障, 不进网络层重传
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => false,
         HttpRequestException or SocketException or TimeoutException => true,
         _ => false
     };
@@ -52,7 +62,9 @@ internal static class NetworkRetry
     /// 其余异常(HTTP 状态变化、续传位置失效、长度不符)都按可重试处理。
     /// </summary>
     internal static bool IsTerminalDownloadError(Exception error) =>
-        error is NotSupportedException || (error is OperationCanceledException and not TaskCanceledException);
+        error is NotSupportedException
+            || (error is OperationCanceledException and not TaskCanceledException)
+            || IsNonRetryableClientError(error);
 
     /// <summary>最内层异常: 包装层只会重复外层已经说过的话, 定位问题要看根因。</summary>
     internal static Exception RootCause(Exception error)
