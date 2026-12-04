@@ -13,7 +13,7 @@ namespace BBDownT;
 /// <summary>
 /// --apply-metadata：把 --export-metadata 写出的 sidecar 并发写回视频。
 ///
-/// 该路径不 chdir、不走网络、不读 bbdown.json——所有入参来自 sidecar 自己，所有路径都是绝对路径，
+/// 该路径不 chdir、不走网络、不读 bbdownt.json——所有入参来自 sidecar 自己，所有路径都是绝对路径，
 /// 因此并发是安全的（正常下载链路里 Environment.CurrentDirectory 是进程全局的，扇出就会互相踩）。
 /// 原文件的标签不再为写回而读回，只在 <see cref="MetadataFingerprint"/> 判定"是否已经一致"时
 /// 读一次文件头。

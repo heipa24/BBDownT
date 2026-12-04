@@ -386,7 +386,7 @@ BBDownT.web.json
 /BBDownT/**/*.xml
 /BBDownT/**/*.ass
 /BBDownT/**/*.srt
-/BBDownT/**/bbdown.json
+/BBDownT/**/bbdownt.json
 
 # 按 README 用 `dotnet tool install --tool-path ./tools` 装到本地的工具目录，以及本地探针脚本产物
 /tools/

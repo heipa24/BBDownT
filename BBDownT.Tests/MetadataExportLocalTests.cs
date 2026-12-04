@@ -512,10 +512,10 @@ public class MetadataExportLocalTests : IDisposable
     }
 
     [Fact]
-    public async Task BbdownJsonOnlyFillsSourceUrlAndPage_AndIsNotRequired()
+    public async Task BbdowntJsonOnlyFillsSourceUrlAndPage_AndIsNotRequired()
     {
         CreateVideo("P01.mp4");
-        File.WriteAllText(Path.Combine(root, "bbdown.json"),
+        File.WriteAllText(Path.Combine(root, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss1","pages":[{"page":3,"file":"P01.mp4"}]}""");
 
         await Export();
@@ -524,11 +524,11 @@ public class MetadataExportLocalTests : IDisposable
         Assert.Equal("https://www.bilibili.com/bangumi/play/ss1", sidecar.SourceUrl);
         Assert.Equal(3, sidecar.Page);
 
-        File.Delete(Path.Combine(root, "bbdown.json"));
+        File.Delete(Path.Combine(root, "bbdownt.json"));
         CreateVideo("P02.mp4");
         await Export();
 
-        // 没有 bbdown.json 一样导出, 只是这两个字段留空
+        // 没有 bbdownt.json 一样导出, 只是这两个字段留空
         Assert.Equal("", Exported("P02.mp4").SourceUrl);
         Assert.Equal(0, Exported("P02.mp4").Page);
     }

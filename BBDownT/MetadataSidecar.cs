@@ -92,7 +92,7 @@ internal sealed record MetadataSidecar
 }
 
 /// <summary>
-/// sidecar 的落盘位置与读写。与 BbdownMetadataReader 一样走 JsonNode DOM, 不引入序列化上下文;
+/// sidecar 的落盘位置与读写。与 BbdowntMetadataReader 一样走 JsonNode DOM, 不引入序列化上下文;
 /// 任何读取失败都只当作"这个文件没有可用的外挂元数据", 绝不让并发写回的一路 worker 崩掉整个批次。
 /// </summary>
 internal static class MetadataSidecarIO

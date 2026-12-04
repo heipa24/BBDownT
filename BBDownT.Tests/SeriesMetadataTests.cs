@@ -74,8 +74,8 @@ public class SeriesMetadataTests : IDisposable
     }
 
     private JsonObject Read() =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, BbdownMetadataReader.FileName)))!.AsObject();
+        JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, BbdowntMetadataReader.FileName)))!.AsObject();
 
     private void Write(JsonObject root) =>
-        File.WriteAllText(Path.Combine(_dir, BbdownMetadataReader.FileName), root.ToJsonString());
+        File.WriteAllText(Path.Combine(_dir, BbdowntMetadataReader.FileName), root.ToJsonString());
 }

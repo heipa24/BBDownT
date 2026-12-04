@@ -35,7 +35,7 @@ internal class MyOption
     public bool MetadataOnly { get; set; }
     /// <summary>
     /// 只把元数据导出到视频外部的 sidecar, 不重写视频、不调播放接口。
-    /// internal: 目录级重封装不该成为 HTTP 任务可设置的字段(ServeRequestOptions 继承 MyOption), 同 BbdownJsonDir。
+    /// internal: 目录级重封装不该成为 HTTP 任务可设置的字段(ServeRequestOptions 继承 MyOption), 同 BbdowntJsonDir。
     /// </summary>
     internal bool MetadataExport { get; set; }
     /// <summary>
@@ -54,17 +54,17 @@ internal class MyOption
     /// </summary>
     internal string ScratchDir { get; set; } = "";
     /// <summary>
-    /// 只更新 bbdown.json 元数据, 不调 playurl、不写任何媒体文件; 与 update-downloaded 配合可迁移旧目录。
+    /// 只更新 bbdownt.json 元数据, 不调 playurl、不写任何媒体文件; 与 update-downloaded 配合可迁移旧目录。
     /// </summary>
     public bool JsonOnly { get; set; }
     /// <summary>
-    /// json-only 模式的写出目录: ud 场景由 BuildChild 直通 bbdown.json 所在目录, 免疫文件名模板漂移。
+    /// json-only 模式的写出目录: ud 场景由 BuildChild 直通 bbdownt.json 所在目录, 免疫文件名模板漂移。
     /// 不来自命令行, 故 internal 不进 API JSON。
     /// </summary>
-    internal string? BbdownJsonDir { get; set; }
+    internal string? BbdowntJsonDir { get; set; }
     /// <summary>
     /// UGC 合集分区子任务的元数据上下文: 非空时元数据合并进分区目录的 sources[],
-    /// 而不是写普通 bbdown.json。internal: 同 BbdownJsonDir, 不该成为 HTTP 任务可设置的字段。
+    /// 而不是写普通 bbdownt.json。internal: 同 BbdowntJsonDir, 不该成为 HTTP 任务可设置的字段。
     /// </summary>
     internal PartitionContext? Partition { get; set; }
     public bool ForceHttp { get; set; } = true;
@@ -84,16 +84,16 @@ internal class MyOption
     internal bool SelectPageSpecified { get; set; }
     /// <summary>
     /// 系列模式要下载的季: "季名[=选集],..." 或 ALL。季名可用系列菜单短名或完整作品名。
-    /// internal: 同 BbdownJsonDir, 不该让 HTTP 任务在服务端触发整系列下载。
+    /// internal: 同 BbdowntJsonDir, 不该让 HTTP 任务在服务端触发整系列下载。
     /// </summary>
     internal string? SelectSeries { get; set; }
     internal bool SelectSeriesSpecified { get; set; }
     /// <summary>
-    /// 追更独占模式下只处理 bbdown.json 已记载的这些分P；不来自命令行，故 internal 不进 API JSON。
+    /// 追更独占模式下只处理 bbdownt.json 已记载的这些分P；不来自命令行，故 internal 不进 API JSON。
     /// </summary>
     internal List<int>? UpdateRecordedPages { get; set; }
     /// <summary>
-    /// --export-metadata 用: 页号 -> bbdown.json 里 pages[].file 记的成品文件名(相对 BbdownJsonDir)。
+    /// --export-metadata 用: 页号 -> bbdownt.json 里 pages[].file 记的成品文件名(相对 BbdowntJsonDir)。
     /// 当前 -F/-M 模板拼出的名字可能与当初下载时不同, 直接按记录名定位才找得到已存在的成片。
     /// </summary>
     internal IReadOnlyDictionary<int, string>? UpdateRecordedFiles { get; set; }
@@ -101,7 +101,7 @@ internal class MyOption
     /// 即使弹幕文件已存在也重新下载覆盖。只由 update-downloaded 的 BuildChild 置真:
     /// ud 的语义就是刷新弹幕, 常规下载遇到齐全的弹幕文件应当跳过。
     /// internal 且刻意不进 ForBatchVideo 的重置表: ServeRequestOptions 继承 MyOption,
-    /// 该标记不能有 HTTP 任务入口(同 BbdownJsonDir/UpdateRecordedPages)。
+    /// 该标记不能有 HTTP 任务入口(同 BbdowntJsonDir/UpdateRecordedPages)。
     /// </summary>
     internal bool RefreshExistingDanmaku { get; set; }
     public string Language { get; set; } = "";
@@ -166,7 +166,7 @@ internal class MyOption
         // 追更的单次限制不随批量复制扩散
         copy.UpdateRecordedPages = null;
         copy.UpdateRecordedFiles = null;
-        copy.BbdownJsonDir = null;
+        copy.BbdowntJsonDir = null;
         copy.Partition = null;
         // 系列选择不随批量复制扩散: 子任务自己就是一季, 再带 -S 会递归展开
         copy.SelectSeries = null;

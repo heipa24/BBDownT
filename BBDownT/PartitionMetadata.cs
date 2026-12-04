@@ -26,7 +26,7 @@ internal sealed record PartitionContext(
     int LocalIndex = 0);
 
 /// <summary>
-/// UGC 合集分区目录的 bbdown.json。与普通目录那份分开:
+/// UGC 合集分区目录的 bbdownt.json。与普通目录那份分开:
 /// 这里用 kind="partition" + sources[] 记录分区内每个视频的来源与分P,
 /// 一个视频一条, 按 bvid 合并, 不认识的键原样保留。
 /// </summary>
@@ -37,7 +37,7 @@ internal static class PartitionMetadata
     private static readonly object WriteLock = new();
 
     internal static void Update(PartitionContext context, Page page, string videoTitle,
-        IReadOnlyList<Program.BbdownPageUpdate> updates, Program.BbdownMarkers markers, Program.BbdownPageDetails? details)
+        IReadOnlyList<Program.BbdowntPageUpdate> updates, Program.BbdowntMarkers markers, Program.BbdowntPageDetails? details)
     {
         if (string.IsNullOrWhiteSpace(context.Directory)) return;
         lock (WriteLock)
@@ -45,7 +45,7 @@ internal static class PartitionMetadata
             try
             {
                 Directory.CreateDirectory(context.Directory);
-                var path = Path.Combine(context.Directory, BbdownMetadataReader.FileName);
+                var path = Path.Combine(context.Directory, BbdowntMetadataReader.FileName);
                 var root = ReadRoot(path);
 
                 root["version"] = 2;

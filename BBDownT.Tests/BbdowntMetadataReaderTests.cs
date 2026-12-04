@@ -1,10 +1,10 @@
 namespace BBDownT.Tests;
 
-public class BbdownMetadataReaderTests : IDisposable
+public class BbdowntMetadataReaderTests : IDisposable
 {
     private readonly string root;
 
-    public BbdownMetadataReaderTests()
+    public BbdowntMetadataReaderTests()
     {
         root = Path.Combine(Path.GetTempPath(), "bbdown-meta-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -19,7 +19,7 @@ public class BbdownMetadataReaderTests : IDisposable
     {
         var dir = Path.Combine(root, name);
         Directory.CreateDirectory(dir);
-        if (json is not null) File.WriteAllText(Path.Combine(dir, "bbdown.json"), json);
+        if (json is not null) File.WriteAllText(Path.Combine(dir, "bbdownt.json"), json);
         return dir;
     }
 
@@ -41,7 +41,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Equal("https://www.bilibili.com/bangumi/play/ss38650", metadata.Url);
@@ -68,7 +68,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Equal("BV1xx411c7mD", metadata.Url);
@@ -87,7 +87,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.True(Assert.Single(metadata.Pages).HasDanmakuArtifact);
@@ -103,7 +103,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        Assert.Single(BbdownMetadataReader.TryRead(dir)!.Pages);
+        Assert.Single(BbdowntMetadataReader.TryRead(dir)!.Pages);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Equal(1733, metadata.SeasonId);
@@ -135,7 +135,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Equal(0, metadata.SeasonId);
@@ -153,7 +153,7 @@ public class BbdownMetadataReaderTests : IDisposable
             }
             """);
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Equal(0, metadata.SeasonId);
@@ -165,7 +165,7 @@ public class BbdownMetadataReaderTests : IDisposable
     {
         var dir = CreateDir("weird", """{ "url": "BV1xx411c7mD", "pages": "不是数组" }""");
 
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
 
         Assert.NotNull(metadata);
         Assert.Empty(metadata.Pages);
@@ -174,7 +174,7 @@ public class BbdownMetadataReaderTests : IDisposable
     [Fact]
     public void Read_DirectoryWithoutMetadata_ReturnsNull()
     {
-        Assert.Null(BbdownMetadataReader.TryRead(CreateDir("empty", null)));
+        Assert.Null(BbdowntMetadataReader.TryRead(CreateDir("empty", null)));
     }
 
     [Theory]
@@ -187,6 +187,6 @@ public class BbdownMetadataReaderTests : IDisposable
     {
         var dir = CreateDir("bad-" + content.Length, content);
 
-        Assert.Null(BbdownMetadataReader.TryRead(dir));
+        Assert.Null(BbdowntMetadataReader.TryRead(dir));
     }
 }

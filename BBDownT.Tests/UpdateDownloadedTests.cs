@@ -18,12 +18,12 @@ public class UpdateDownloadedTests : IDisposable
         try { Directory.Delete(root, true); } catch (IOException) { }
     }
 
-    private static BbdownMetadata Metadata(int pages = 2, string? selectPage = null, string? danmakuFormats = null, bool everyPageHasArtifact = false, string url = "https://www.bilibili.com/bangumi/play/ss1")
+    private static BbdowntMetadata Metadata(int pages = 2, string? selectPage = null, string? danmakuFormats = null, bool everyPageHasArtifact = false, string url = "https://www.bilibili.com/bangumi/play/ss1")
     {
         var list = Enumerable.Range(1, pages)
-            .Select(page => new BbdownPage(page, $"[P{page:D2}]x.mp4", everyPageHasArtifact))
+            .Select(page => new BbdowntPage(page, $"[P{page:D2}]x.mp4", everyPageHasArtifact))
             .ToList();
-        return new BbdownMetadata("/anime", url, selectPage, danmakuFormats, list);
+        return new BbdowntMetadata("/anime", url, selectPage, danmakuFormats, list);
     }
 
     private string CreateBangumiDir(string name, int pageCount, string extraFields = "")
@@ -32,7 +32,7 @@ public class UpdateDownloadedTests : IDisposable
         Directory.CreateDirectory(dir);
         var pages = string.Join(',', Enumerable.Range(1, pageCount)
             .Select(i => $$"""{ "page": {{i}}, "file": "[P{{i:D2}}]x.mp4" }"""));
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), $$"""
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), $$"""
             {
               "sourceId": "ss1",
               "url": "https://www.bilibili.com/bangumi/play/ss1",
@@ -61,7 +61,7 @@ public class UpdateDownloadedTests : IDisposable
         CreateBangumiDir("番A", 2);
         var deep = Path.Combine(root, "番B", "子目录");
         Directory.CreateDirectory(deep);
-        File.WriteAllText(Path.Combine(deep, "bbdown.json"), """{ "url": "BV1xx411c7mD", "pages": [] }""");
+        File.WriteAllText(Path.Combine(deep, "bbdownt.json"), """{ "url": "BV1xx411c7mD", "pages": [] }""");
 
         var targets = UpdateDownloaded.ResolveTargets(root);
 
@@ -180,7 +180,7 @@ public class UpdateDownloadedTests : IDisposable
     {
         var broken = Path.Combine(root, "坏记录");
         Directory.CreateDirectory(broken);
-        File.WriteAllText(Path.Combine(broken, "bbdown.json"), """{ "title": "没有来源字段" }""");
+        File.WriteAllText(Path.Combine(broken, "bbdownt.json"), """{ "title": "没有来源字段" }""");
         var output = new StringWriter();
         var original = Console.Out;
 
@@ -393,7 +393,7 @@ public class UpdateDownloadedTests : IDisposable
         var child = UpdateDownloaded.BuildChild(new MyOption { JsonOnly = true }, Metadata(3, "ALL"), root);
 
         Assert.True(child.JsonOnly);
-        Assert.Equal("/anime", child.BbdownJsonDir);
+        Assert.Equal("/anime", child.BbdowntJsonDir);
         Assert.Null(child.UpdateRecordedPages);
     }
 
@@ -404,7 +404,7 @@ public class UpdateDownloadedTests : IDisposable
 
         Assert.NotNull(child.UpdateRecordedPages);
         Assert.Equal(new[] { 1, 2, 3 }, child.UpdateRecordedPages);
-        Assert.Equal("/anime", child.BbdownJsonDir);
+        Assert.Equal("/anime", child.BbdowntJsonDir);
         Assert.Equal("[P02]x.mp4", child.UpdateRecordedFiles![2]);
     }
 
@@ -493,7 +493,7 @@ public class UpdateDownloadedTests : IDisposable
             new MyOption { MetadataExportLocal = true }, root,
             _ => { runs++; return Task.CompletedTask; }));
 
-        // 扫描根目录里没有 mp4 就直接收工: 既不重放每个目录的下载, 也不要求 bbdown.json
+        // 扫描根目录里没有 mp4 就直接收工: 既不重放每个目录的下载, 也不要求 bbdownt.json
         Assert.Null(failure);
         Assert.Equal(0, runs);
     }

@@ -43,7 +43,7 @@ public class UpdateDownloadedUgcTests : IDisposable
             ["sourceUrl"] = "https://www.bilibili.com/video/BV1NGxxzhEka",
             ["seasons"] = seasons
         };
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), json.ToJsonString());
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), json.ToJsonString());
         return dir;
     }
 
@@ -81,7 +81,7 @@ public class UpdateDownloadedUgcTests : IDisposable
             ["seriesTitle"] = "高中数学大合集",
             ["sources"] = array
         };
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), json.ToJsonString());
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), json.ToJsonString());
         return dir;
     }
 
@@ -138,7 +138,7 @@ public class UpdateDownloadedUgcTests : IDisposable
         var child = UpdateDownloaded.BuildChild(new MyOption(), metadata, dir);
 
         Assert.Equal(dir, child.WorkDir);
-        Assert.Equal(dir, child.BbdownJsonDir);
+        Assert.Equal(dir, child.BbdowntJsonDir);
         Assert.Equal("[P17]1 <videoTitle>", child.FilePattern);
         Assert.Equal("[P17]1 <videoTitle>_P<pageNumber>_<pageTitle>", child.MultiFilePattern);
         Assert.Equal("ALL", child.SelectPage);

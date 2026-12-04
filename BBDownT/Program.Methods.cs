@@ -20,71 +20,71 @@ namespace BBDownT;
 internal partial class Program
 {
     /// <summary>
-    /// 保护 bbdown.json 的读-改-写, 避免多P(或并发任务)交叉覆盖同一份元数据
+    /// 保护 bbdownt.json 的读-改-写, 避免多P(或并发任务)交叉覆盖同一份元数据
     /// </summary>
-    private static readonly object BbdownMetadataLock = new();
+    private static readonly object BbdowntMetadataLock = new();
 
     /// <summary>
     /// 本次下载的方式标记, 供 update-downloaded 追更时复原当初的参数。
     /// 两者都为 null 表示本次没有可记录的用法, 不覆盖已写入的历史标记。
-    /// Partition 非空表示本次是 UGC 合集的分区子任务, 元数据要合并进分区清单而不是普通 bbdown.json。
+    /// Partition 非空表示本次是 UGC 合集的分区子任务, 元数据要合并进分区清单而不是普通 bbdownt.json。
     /// </summary>
-    internal readonly record struct BbdownMarkers(string? SelectPage, string? DanmakuFormats, PartitionContext? Partition = null);
+    internal readonly record struct BbdowntMarkers(string? SelectPage, string? DanmakuFormats, PartitionContext? Partition = null);
 
     /// <summary>
     /// 组装本次下载的用法标记：只有显式给了 -p、且真的下了弹幕时才记录，缺省保留目录里已有的值。
     /// </summary>
-    internal static BbdownMarkers BuildBbdownMarkers(MyOption myOption, bool downloadDanmaku, BBDownTDanmakuFormat[] formats) => new(
+    internal static BbdowntMarkers BuildBbdowntMarkers(MyOption myOption, bool downloadDanmaku, BBDownTDanmakuFormat[] formats) => new(
         myOption.SelectPageSpecified ? myOption.SelectPage : null,
         downloadDanmaku ? string.Join(',', formats.Select(f => f.ToString().ToLower())) : null,
         myOption.Partition);
 
     /// <summary>
-    /// bbdown.json 顶层 media 对象的来源：全部取自 view/season 接口的 Page 数据，不经过 playurl，
+    /// bbdownt.json 顶层 media 对象的来源：全部取自 view/season 接口的 Page 数据，不经过 playurl，
     /// 因此不依赖会员权限, 试看响应也能正常写出。
     /// </summary>
-    internal sealed record BbdownMediaInfo(string? Aid, string? Bvid, string? Epid, string? OwnerName, long? PubTime);
+    internal sealed record BbdowntMediaInfo(string? Aid, string? Bvid, string? Epid, string? OwnerName, long? PubTime);
 
     /// <summary>
     /// 分P的流级信息, 全部来自 playurl 选中的轨道。试看响应里的这些值不代表当初下载时的流,
     /// 所以 includeStream=false 时整体缺席(已记录的旧值由合并逻辑保留)。
     /// </summary>
-    internal sealed record BbdownStreamInfo(string? Quality, string? Fps, string? VideoCodecs, string? AudioCodecs);
+    internal sealed record BbdowntStreamInfo(string? Quality, string? Fps, string? VideoCodecs, string? AudioCodecs);
 
     /// <summary>
-    /// bbdown.json 顶层 download 对象: 可重放的下载参数快照, 供未来追更/脚本复原当初的下载方式。
+    /// bbdownt.json 顶层 download 对象: 可重放的下载参数快照, 供未来追更/脚本复原当初的下载方式。
     /// 默认值(空串/false)不落盘, 缺省即默认。
     /// </summary>
-    internal sealed record BbdownDownloadOptions(
+    internal sealed record BbdowntDownloadOptions(
         string? FilePattern, string? MultiFilePattern, string? EncodingPriority, string? DfnPriority,
         string? AudioLanguage, string? SubtitleLanguage, bool UseAria2c)
     {
-        internal static BbdownDownloadOptions From(MyOption o) => new(
+        internal static BbdowntDownloadOptions From(MyOption o) => new(
             o.FilePattern, o.MultiFilePattern, o.EncodingPriority, o.DfnPriority,
             o.AudioLanguage, o.SubtitleLanguage, o.UseAria2c);
     }
 
     /// <summary>
-    /// 写 bbdown.json 所需的分P级上下文: media/download 快照 + 本分P的流级信息(可为 null)。
+    /// 写 bbdownt.json 所需的分P级上下文: media/download 快照 + 本分P的流级信息(可为 null)。
     /// </summary>
-    internal sealed record BbdownPageDetails(BbdownMediaInfo? Media, BbdownStreamInfo? Stream, BbdownDownloadOptions? Download)
+    internal sealed record BbdowntPageDetails(BbdowntMediaInfo? Media, BbdowntStreamInfo? Stream, BbdowntDownloadOptions? Download)
     {
         /// <summary>
         /// includeStream=false 表示本次没有可信的流信息(试看响应或未走 playurl), 流级键一律不写。
         /// </summary>
-        internal static BbdownPageDetails From(Page p, Video? video, Audio? audio, bool includeStream, MyOption? option) => new(
-            new BbdownMediaInfo(p.aid, p.bvid, p.epid, p.ownerName, p.pubTime),
+        internal static BbdowntPageDetails From(Page p, Video? video, Audio? audio, bool includeStream, MyOption? option) => new(
+            new BbdowntMediaInfo(p.aid, p.bvid, p.epid, p.ownerName, p.pubTime),
             includeStream && video is not null
-                ? new BbdownStreamInfo(video.dfn, video.fps, video.codecs, audio?.codecs)
+                ? new BbdowntStreamInfo(video.dfn, video.fps, video.codecs, audio?.codecs)
                 : null,
-            option is null ? null : BbdownDownloadOptions.From(option));
+            option is null ? null : BbdowntDownloadOptions.From(option));
     }
 
     /// <summary>
     /// pages[] 里一个分P条目的本次写值: file/xml/ass 为产物映射(缺省保留旧值),
     /// title/cid/dur/res 为 view 级分P数据(始终可写)。
     /// </summary>
-    internal readonly record struct BbdownPageUpdate(
+    internal readonly record struct BbdowntPageUpdate(
         int Page, string? Title, string? Cid, int? Dur, string? Res, string? File, string? Xml, string? Ass, string? Proto);
 
     /// <summary>
@@ -96,11 +96,11 @@ internal partial class Program
         && (UpdateDownloaded.IsAllPages(incoming) || !UpdateDownloaded.IsAllPages(recorded));
 
     /// <summary>
-    /// 写出/合并 bbdown.json 元数据(来源链接 + 分P文件映射 + 下载用法标记 + v2 媒体/下载参数快照)
+    /// 写出/合并 bbdownt.json 元数据(来源链接 + 分P文件映射 + 下载用法标记 + v2 媒体/下载参数快照)
     /// 到输出文件所在目录, 供后续更新脚本定位来源。
     /// 尽力而为: 任何异常静默吞掉, 绝不影响下载主流程。
     /// </summary>
-    internal static void WriteBbdownMetadata(string savePath, string sourceId, string title, Page p, BbdownMarkers markers, BbdownPageDetails? details,
+    internal static void WriteBbdowntMetadata(string savePath, string sourceId, string title, Page p, BbdowntMarkers markers, BbdowntPageDetails? details,
         long seasonId = 0, int showSeasonType = 0)
     {
         try
@@ -113,21 +113,21 @@ internal partial class Program
             var assPath = Path.ChangeExtension(savePath, ".ass");
             var protoPath = Path.ChangeExtension(savePath, ".proto");
 
-            var update = new BbdownPageUpdate(
+            var update = new BbdowntPageUpdate(
                 p.index, p.title, p.cid, p.dur, p.res,
                 Path.GetFileName(savePath),
                 File.Exists(xmlPath) ? baseName + ".xml" : null,
                 File.Exists(assPath) ? baseName + ".ass" : null,
                 File.Exists(protoPath) ? baseName + ".proto" : null);
 
-            // UGC 合集的分区子任务: 一个分区多个视频共用一份 bbdown.json, 按 bvid 合并
+            // UGC 合集的分区子任务: 一个分区多个视频共用一份 bbdownt.json, 按 bvid 合并
             if (markers.Partition is { } partition)
             {
                 PartitionMetadata.Update(partition, p, title, [update], markers, details);
                 return;
             }
 
-            UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update], seasonId, showSeasonType);
+            UpdateBbdowntMetadata(dir, sourceId, title, markers, details, [update], seasonId, showSeasonType);
         }
         catch
         {
@@ -136,17 +136,17 @@ internal partial class Program
     }
 
     /// <summary>
-    /// 读-改-写 bbdown.json 的核心: 合并来源、用法标记、v2 媒体/下载参数快照与分P条目。
+    /// 读-改-写 bbdownt.json 的核心: 合并来源、用法标记、v2 媒体/下载参数快照与分P条目。
     /// pageUpdates 里本次没给出的键一律保留旧值(如 json-only 不写 file、试看响应不写流级键);
     /// 双方都不认识的键(顶层与分P条目两级)原样保留, 保证外部脚本写入的扩展数据不被洗掉。
     /// </summary>
-    internal static void UpdateBbdownMetadata(string dir, string? sourceId, string? title,
-        BbdownMarkers markers, BbdownPageDetails? details, IReadOnlyList<BbdownPageUpdate> pageUpdates,
+    internal static void UpdateBbdowntMetadata(string dir, string? sourceId, string? title,
+        BbdowntMarkers markers, BbdowntPageDetails? details, IReadOnlyList<BbdowntPageUpdate> pageUpdates,
         long seasonId = 0, int showSeasonType = 0)
     {
-        lock (BbdownMetadataLock)
+        lock (BbdowntMetadataLock)
         {
-            var metaPath = Path.Combine(dir, BbdownMetadataReader.FileName);
+            var metaPath = Path.Combine(dir, BbdowntMetadataReader.FileName);
             JsonObject root;
             if (File.Exists(metaPath))
             {
@@ -260,11 +260,11 @@ internal partial class Program
     }
 
     /// <summary>
-    /// --json-only 模式: 只把 bbdown.json 更新/补全到最新结构, 不调 playurl、不写任何媒体文件。
+    /// --json-only 模式: 只把 bbdownt.json 更新/补全到最新结构, 不调 playurl、不写任何媒体文件。
     /// 数据全部来自 view/season 接口(Page), 因此大会员过期后依然可以完成旧目录迁移;
     /// 产物映射(file/xml/ass)与流级信息本次缺席, 由合并逻辑保留旧值。
     /// </summary>
-    internal static void UpdateBbdownJsonOnly(MyOption myOption, VInfo vInfo, IReadOnlyList<Page> pages,
+    internal static void UpdateBbdowntJsonOnly(MyOption myOption, VInfo vInfo, IReadOnlyList<Page> pages,
         string savePathFormat, string input, string apiType)
     {
         try
@@ -276,26 +276,26 @@ internal partial class Program
             if (myOption.Partition is { } partition)
             {
                 var partitionUpdates = pages
-                    .Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null))
+                    .Select(pg => new BbdowntPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null))
                     .ToList();
-                var partitionPath = Path.Combine(partition.Directory, BbdownMetadataReader.FileName);
+                var partitionPath = Path.Combine(partition.Directory, BbdowntMetadataReader.FileName);
                 if (myOption.OnlyShowInfo)
                 {
                     Log($"[干跑] 将更新 {partitionPath}: {pages.Count} 个分P (不下载媒体)");
                     return;
                 }
-                var partitionDetails = BbdownPageDetails.From(first, null, null, includeStream: false, myOption);
+                var partitionDetails = BbdowntPageDetails.From(first, null, null, includeStream: false, myOption);
                 PartitionMetadata.Update(partition, first, ResolvePageTitle(vInfo, first), partitionUpdates,
-                    new BbdownMarkers("ALL", null, partition), partitionDetails);
+                    new BbdowntMarkers("ALL", null, partition), partitionDetails);
                 Log($"已更新 {partitionPath}: {partitionUpdates.Count} 个分P (不下载媒体)");
                 return;
             }
 
             string dir;
-            if (!string.IsNullOrWhiteSpace(myOption.BbdownJsonDir))
+            if (!string.IsNullOrWhiteSpace(myOption.BbdowntJsonDir))
             {
-                // ud 场景: 直接写回当初发现 bbdown.json 的目录, 免疫文件名模板漂移
-                dir = myOption.BbdownJsonDir;
+                // ud 场景: 直接写回当初发现 bbdownt.json 的目录, 免疫文件名模板漂移
+                dir = myOption.BbdowntJsonDir;
             }
             else
             {
@@ -310,20 +310,20 @@ internal partial class Program
 
             if (myOption.OnlyShowInfo)
             {
-                Log($"[干跑] 将更新 {Path.Combine(dir, BbdownMetadataReader.FileName)}: {pages.Count} 个分P (不下载媒体)");
+                Log($"[干跑] 将更新 {Path.Combine(dir, BbdowntMetadataReader.FileName)}: {pages.Count} 个分P (不下载媒体)");
                 return;
             }
 
-            var details = BbdownPageDetails.From(first, null, null, includeStream: false, myOption);
-            var updates = pages.Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null)).ToList();
+            var details = BbdowntPageDetails.From(first, null, null, includeStream: false, myOption);
+            var updates = pages.Select(pg => new BbdowntPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null)).ToList();
             // 迁移不改写用法标记: selectPage/danmakuFormats 保留目录里的历史值
-            UpdateBbdownMetadata(dir, input, ResolvePageTitle(vInfo, first), default, details, updates,
+            UpdateBbdowntMetadata(dir, input, ResolvePageTitle(vInfo, first), default, details, updates,
                 vInfo.SeasonId, vInfo.ShowSeasonType);
-            Log($"已更新 {Path.Combine(dir, BbdownMetadataReader.FileName)}: {updates.Count} 个分P (不下载媒体)");
+            Log($"已更新 {Path.Combine(dir, BbdowntMetadataReader.FileName)}: {updates.Count} 个分P (不下载媒体)");
         }
         catch (Exception ex)
         {
-            LogWarn($"更新 bbdown.json 失败: {ex.Message}");
+            LogWarn($"更新 bbdownt.json 失败: {ex.Message}");
         }
     }
 
@@ -388,7 +388,7 @@ internal partial class Program
         if (written == 0)
         {
             LogWarn(pages.Count == 0
-                ? "本目录一页都没处理: 接口返回的分P与 bbdown.json 记载的页号没有交集(撤集、ss 重新映射到别的季都会这样), 请核对 bbdown.json 的 pages 与来源链接"
+                ? "本目录一页都没处理: 接口返回的分P与 bbdownt.json 记载的页号没有交集(撤集、ss 重新映射到别的季都会这样), 请核对 bbdownt.json 的 pages 与来源链接"
                 : "本目录没写出任何 sidecar: 逐页跳过原因见上面的每页日志");
         }
     }
@@ -489,9 +489,9 @@ internal partial class Program
     }
 
     /// <summary>
-    /// sidecar 的目标成片文件名优先取 bbdown.json 里 pages[].file 记下的原名(免疫 -F/-M 模板漂移),
+    /// sidecar 的目标成片文件名优先取 bbdownt.json 里 pages[].file 记下的原名(免疫 -F/-M 模板漂移),
     /// 没有记录或记录已失效时退回与 --metadata-only 相同的拼名算法(按当前模板, 不带轨道占位符)。
-    /// 两个候选的完整路径都要带回去: 集数没下过、模板与当初不一致、bbdown.json 记的是旧名字这三种情况
+    /// 两个候选的完整路径都要带回去: 集数没下过、模板与当初不一致、bbdownt.json 记的是旧名字这三种情况
     /// 在日志里长得一模一样, 没有路径就没法定位。
     /// </summary>
     internal readonly record struct SidecarTarget(string? Path, string Attempts);
@@ -504,12 +504,12 @@ internal partial class Program
             && myOption.UpdateRecordedFiles.TryGetValue(p.index, out var recorded)
             && !string.IsNullOrWhiteSpace(recorded))
         {
-            var dir = string.IsNullOrWhiteSpace(myOption.BbdownJsonDir)
+            var dir = string.IsNullOrWhiteSpace(myOption.BbdowntJsonDir)
                 ? Environment.CurrentDirectory
-                : myOption.BbdownJsonDir;
+                : myOption.BbdowntJsonDir;
             var recordedPath = Path.GetFullPath(Path.Combine(dir, recorded));
-            if (IsUsableArtifact(recordedPath)) return new SidecarTarget(recordedPath, $"bbdown.json 记录的 {recordedPath}");
-            attempts.Add($"bbdown.json 记录的 {recordedPath}");
+            if (IsUsableArtifact(recordedPath)) return new SidecarTarget(recordedPath, $"bbdownt.json 记录的 {recordedPath}");
+            attempts.Add($"bbdownt.json 记录的 {recordedPath}");
         }
 
         var savePath = BuildMetadataRefreshPath(myOption, new ParsedResult(), savePathFormat,
@@ -851,11 +851,11 @@ internal partial class Program
         {
             LogDebug("--export-metadata/--export-metadata-local 只写小 JSON 与封面/字幕, 刻意不走 --scratch-dir, 免得为几百字节拷一遍盘");
         }
-        // json-only 只更新 bbdown.json, 其余独占模式都没有执行机会, 显式忽略避免误解
+        // json-only 只更新 bbdownt.json, 其余独占模式都没有执行机会, 显式忽略避免误解
         if (myOption.JsonOnly && (myOption.DanmakuOnly || myOption.MetadataOnly || myOption.SubOnly
             || myOption.CoverOnly || myOption.VideoOnly || myOption.AudioOnly || myOption.MetadataExport))
         {
-            LogWarn("--json-only 只更新 bbdown.json, 已忽略同时给定的 --danmaku-only/--metadata-only/--export-metadata/--sub-only/--cover-only/--video-only/--audio-only");
+            LogWarn("--json-only 只更新 bbdownt.json, 已忽略同时给定的 --danmaku-only/--metadata-only/--export-metadata/--sub-only/--cover-only/--video-only/--audio-only");
             myOption.DanmakuOnly = false;
             myOption.MetadataOnly = false;
             myOption.MetadataExport = false;
@@ -1017,7 +1017,7 @@ internal partial class Program
         string.IsNullOrEmpty(p.sectionTitle) ? vInfo.Title : p.sectionTitle;
 
     /// <summary>
-    /// 追更的独占刷新模式只处理 bbdown.json 记载过的分P。记载的集号可能已经不存在
+    /// 追更的独占刷新模式只处理 bbdownt.json 记载过的分P。记载的集号可能已经不存在
     /// (撤集、SS 重新映射到别的季、目录改名)，因此与当前分P取交集、越界项只告警丢弃，
     /// 不能交给 PageSelectionParser —— 它对越界集号直接抛异常。
     /// </summary>

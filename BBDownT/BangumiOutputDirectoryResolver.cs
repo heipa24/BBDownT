@@ -97,7 +97,7 @@ internal sealed record ResolverDependencies(IDirectoryProbe Probe, Func<string, 
 /// </summary>
 internal static class BangumiOutputDirectoryResolver
 {
-    /// <summary>单文件时长达到这个值才算电影; 只用于没有 bbdown.json 可反查时的兜底。</summary>
+    /// <summary>单文件时长达到这个值才算电影; 只用于没有 bbdownt.json 可反查时的兜底。</summary>
     internal static readonly TimeSpan MovieDurationThreshold = TimeSpan.FromMinutes(60);
 
     /// <summary>同名顺延目录最多找到 "原名(99)", 再往后视为无解, 告警后按原名继续。</summary>
@@ -303,12 +303,12 @@ internal static class BangumiOutputDirectoryResolver
     }
 
     /// <summary>
-    /// 优先读目录里的 bbdown.json。新版本写入了 seasonId + showSeasonType 时完全离线判定;
+    /// 优先读目录里的 bbdownt.json。新版本写入了 seasonId + showSeasonType 时完全离线判定;
     /// 旧文件没有这两个键, 才用 url 里的 ss/ep 号反查 PGC 接口。
     /// </summary>
     private static DirInfo DetectFromMetadata(string dir, ResolverDependencies dependencies)
     {
-        var metadata = BbdownMetadataReader.TryRead(dir);
+        var metadata = BbdowntMetadataReader.TryRead(dir);
         if (metadata is null) return DirInfo.Unknown;
 
         // 两个值都在: 不再查接口, 冲突判定一次网络请求都不需要

@@ -44,11 +44,11 @@
 
 ## 现场保留规则
 
-协作收尾时删的只有 `.<文件名>.<GUID>.partial.<扩展名>`：由 `MediaOutput.Write` 的 `finally` 当场删。用了 `--scratch-dir` 时同一个名字有两个家（暂存卷上的工作文件 + 目标卷上的发布位），`finally` 两处都删——发布位先删，工作文件包一层 try/catch（被占用不该把一次成功的写回翻成异常）。清扫有三处：`SweepStaleStaged` 在 `MediaOutput.Write` 开头按目标文件定向清（于是每条写盘路径——首次混流、刷新、写回、bbdown.json、sidecar——都会先收掉上次硬杀留下的同目标孤儿，不必各调用点自己记得）、`MetadataApply.Collect` 对每个入选视频再清一次、`SweepStaleScratch` 在 `MediaScratch.Resolve` 里对整个暂存目录每次运行清一次（那里只有文件名可比，按文件调会把真实 `%TEMP%` 扫成 O(n²)）。判定条件仍是"严格匹配命名 + 一分钟内没被改过"；同一目标文件在进程内只有一个写者，因此匹配到的旧文件必然是孤儿。
+协作收尾时删的只有 `.<文件名>.<GUID>.partial.<扩展名>`：由 `MediaOutput.Write` 的 `finally` 当场删。用了 `--scratch-dir` 时同一个名字有两个家（暂存卷上的工作文件 + 目标卷上的发布位），`finally` 两处都删——发布位先删，工作文件包一层 try/catch（被占用不该把一次成功的写回翻成异常）。清扫有三处：`SweepStaleStaged` 在 `MediaOutput.Write` 开头按目标文件定向清（于是每条写盘路径——首次混流、刷新、写回、bbdownt.json、sidecar——都会先收掉上次硬杀留下的同目标孤儿，不必各调用点自己记得）、`MetadataApply.Collect` 对每个入选视频再清一次、`SweepStaleScratch` 在 `MediaScratch.Resolve` 里对整个暂存目录每次运行清一次（那里只有文件名可比，按文件调会把真实 `%TEMP%` 扫成 O(n²)）。判定条件仍是"严格匹配命名 + 一分钟内没被改过"；同一目标文件在进程内只有一个写者，因此匹配到的旧文件必然是孤儿。
 
 拷贝回目标卷这一步同样在闸门之内：`MediaScratch.Deliver` 是 1MB 分块循环，每块读一次 `CallCancel.Token`，所以 Ctrl+C 能落在一个 1.36GB 文件的拷贝中间（`CombineMultipleFilesIntoSingleFile` 那种"只在文件之间检查"的范式在这里不够用）。被打断时它抛 `OperationCanceledException`，此刻改名还没发生、原文件一个字节没动，`MediaOutput.Write` 的 `finally` 删掉两处半截文件，`MetadataApply.ApplyOne` 按"已中断"计数而不是"失败"。
 
-保留清单：`.vclip/.aclip` + `.resume`、`<名>.tmp` + `.tmp.resume`、`.aria2` 与其半成品、`.meta.json`/`.meta/`、已混流完成的文件、`bbdown.json`、下载归档。续跑能力来自既有机制：归档跳过已完成的 P、`ShouldUseMuxedOutputCache` 跳过已混流的文件、分片靠 `.resume` 探活后续传。
+保留清单：`.vclip/.aclip` + `.resume`、`<名>.tmp` + `.tmp.resume`、`.aria2` 与其半成品、`.meta.json`/`.meta/`、已混流完成的文件、`bbdownt.json`、下载归档。续跑能力来自既有机制：归档跳过已完成的 P、`ShouldUseMuxedOutputCache` 跳过已混流的文件、分片靠 `.resume` 探活后续传。
 
 ## 各路径的收尾与退出码
 

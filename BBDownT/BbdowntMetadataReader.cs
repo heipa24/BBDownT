@@ -6,27 +6,27 @@ using System.Text.Json.Nodes;
 namespace BBDownT;
 
 /// <summary>
-/// bbdown.json 里单个分P的记载。
+/// bbdownt.json 里单个分P的记载。
 /// </summary>
-internal sealed record BbdownPage(int Page, string? File, bool HasDanmakuArtifact);
+internal sealed record BbdowntPage(int Page, string? File, bool HasDanmakuArtifact);
 
 /// <summary>
-/// bbdown.json 里的一个来源。分区清单(kind="partition")用 sources[] 记录分区内的每个视频,
+/// bbdownt.json 里的一个来源。分区清单(kind="partition")用 sources[] 记录分区内的每个视频,
 /// 每个来源有自己的 url/标题/分P。
 /// </summary>
-internal sealed record BbdownSource(string Bvid, string Url, string Title, IReadOnlyList<BbdownPage> Pages,
+internal sealed record BbdowntSource(string Bvid, string Url, string Title, IReadOnlyList<BbdowntPage> Pages,
     int GlobalIndex = 0, int LocalIndex = 0);
 
 /// <summary>
-/// 一个输出目录的 bbdown.json 快照。
+/// 一个输出目录的 bbdownt.json 快照。
 /// SeasonId/ShowSeasonType 是后续版本才写入的: 旧文件没有这两个键时都是 0, 调用方应回退到反查接口。
 /// </summary>
-internal sealed record BbdownMetadata(
+internal sealed record BbdowntMetadata(
     string Dir,
     string Url,
     string? SelectPage,
     string? DanmakuFormats,
-    IReadOnlyList<BbdownPage> Pages,
+    IReadOnlyList<BbdowntPage> Pages,
     long SeasonId = 0,
     int ShowSeasonType = 0,
     string? Kind = null,
@@ -35,19 +35,19 @@ internal sealed record BbdownMetadata(
     string? Source = null,
     long SectionId = 0,
     string? Title = null,
-    IReadOnlyList<BbdownSource>? Sources = null,
+    IReadOnlyList<BbdowntSource>? Sources = null,
     int GlobalIndex = 0,
     int LocalIndex = 0);
 
 /// <summary>
-/// 读取 bbdown.json。与写出端(Program.WriteBbdownMetadata)一样走 JsonNode DOM, 不引入序列化上下文。
+/// 读取 bbdownt.json。与写出端(Program.WriteBbdowntMetadata)一样走 JsonNode DOM, 不引入序列化上下文。
 /// 任何读取失败都只当作"这个目录没有元数据"处理, 绝不让扫描中断。
 /// </summary>
-internal static class BbdownMetadataReader
+internal static class BbdowntMetadataReader
 {
-    internal const string FileName = "bbdown.json";
+    internal const string FileName = "bbdownt.json";
 
-    internal static BbdownMetadata? TryRead(string dir)
+    internal static BbdowntMetadata? TryRead(string dir)
     {
         try
         {
@@ -63,7 +63,7 @@ internal static class BbdownMetadataReader
             var url = ReadString(root, "url") ?? ReadString(root, "sourceId");
 
             var pages = ReadPages(root["pages"] as JsonArray);
-            IReadOnlyList<BbdownSource>? sources = null;
+            IReadOnlyList<BbdowntSource>? sources = null;
             if (isPartition)
             {
                 sources = ReadSources(root["sources"] as JsonArray);
@@ -72,7 +72,7 @@ internal static class BbdownMetadataReader
             if (url is null && !isSeries && !isPartition)
                 return null;
 
-            return new BbdownMetadata(dir, url ?? "", ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
+            return new BbdowntMetadata(dir, url ?? "", ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
                 ReadLong(root, "seasonId"), ReadInt(root, "showSeasonType"), kind,
                 ReadLong(root, "seriesId"), ReadString(root, "seriesTitle"),
                 ReadString(root, "source"), ReadLong(root, "sectionId"), ReadString(root, "title"), sources);
@@ -83,9 +83,9 @@ internal static class BbdownMetadataReader
         }
     }
 
-    private static List<BbdownPage> ReadPages(JsonArray? array)
+    private static List<BbdowntPage> ReadPages(JsonArray? array)
     {
-        var pages = new List<BbdownPage>();
+        var pages = new List<BbdowntPage>();
         if (array is null) return pages;
         var seen = new HashSet<int>();
         foreach (var node in array)
@@ -93,7 +93,7 @@ internal static class BbdownMetadataReader
             if (node is not JsonObject pageObj) continue;
             if (pageObj["page"] is not JsonValue pageValue || !pageValue.TryGetValue<int>(out var page)) continue;
             if (!seen.Add(page)) continue;
-            pages.Add(new BbdownPage(
+            pages.Add(new BbdowntPage(
                 page,
                 ReadString(pageObj, "file"),
                 ReadString(pageObj, "xml") is not null || ReadString(pageObj, "ass") is not null
@@ -102,9 +102,9 @@ internal static class BbdownMetadataReader
         return pages;
     }
 
-    private static IReadOnlyList<BbdownSource> ReadSources(JsonArray? array)
+    private static IReadOnlyList<BbdowntSource> ReadSources(JsonArray? array)
     {
-        var sources = new List<BbdownSource>();
+        var sources = new List<BbdowntSource>();
         if (array is null) return sources;
         foreach (var node in array)
         {
@@ -112,7 +112,7 @@ internal static class BbdownMetadataReader
             var bvid = ReadString(source, "bvid") ?? "";
             var url = ReadString(source, "url") ?? "";
             if (bvid.Length == 0 && url.Length == 0) continue;
-            sources.Add(new BbdownSource(bvid, url, ReadString(source, "title") ?? "", ReadPages(source["pages"] as JsonArray),
+            sources.Add(new BbdowntSource(bvid, url, ReadString(source, "title") ?? "", ReadPages(source["pages"] as JsonArray),
                 ReadInt(source, "globalIndex"), ReadInt(source, "localIndex")));
         }
         return sources;

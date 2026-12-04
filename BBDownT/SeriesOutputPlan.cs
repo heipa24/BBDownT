@@ -72,7 +72,7 @@ internal static class SeriesOutputPlan
     /// 模板没写 &lt;seriesTitle&gt; 时, 在工作目录下找"已经存在的本系列目录", 让本次下载并入它而不是平铺。
     ///
     /// 两级判定: 先认 kind="series" 且 seriesId 对得上的清单(目录被改名也找得到); 再退而按目录名
-    /// 匹配系列名, 但只接管"已经是容器"的目录(子目录里有 bbdown.json), 免得把以前平铺下载的
+    /// 匹配系列名, 但只接管"已经是容器"的目录(子目录里有 bbdownt.json), 免得把以前平铺下载的
     /// 单季目录误升级成系列目录——那会把该季自己的 json 变成系列清单, 丢掉来源信息。
     /// </summary>
     internal static string? FindExistingSeriesDirectory(string workDir, long seriesId, string seriesTitle, string? source = null)
@@ -81,7 +81,7 @@ internal static class SeriesOutputPlan
 
         foreach (var dir in Directory.EnumerateDirectories(workDir))
         {
-            var metadata = BbdownMetadataReader.TryRead(dir);
+            var metadata = BbdowntMetadataReader.TryRead(dir);
             if (metadata is null || !IsSeriesMetadata(metadata)) continue;
             // UGC 只认 source="ugc"; PGC 不认 UGC 目录, 避免两套 id 撞号时进错目录
             if (source is not null && !string.Equals(metadata.Source, source, StringComparison.OrdinalIgnoreCase))
@@ -100,14 +100,14 @@ internal static class SeriesOutputPlan
         {
             if (!string.Equals(Path.GetFileName(dir), target, StringComparison.OrdinalIgnoreCase)) continue;
             // 目录自己有 json 说明它是季目录, 不是系列容器
-            if (BbdownMetadataReader.TryRead(dir) is not null) continue;
+            if (BbdowntMetadataReader.TryRead(dir) is not null) continue;
             if (Directory.EnumerateDirectories(dir)
-                .Any(sub => BbdownMetadataReader.TryRead(sub) is not null))
+                .Any(sub => BbdowntMetadataReader.TryRead(sub) is not null))
                 return dir;
         }
         return null;
     }
 
-    internal static bool IsSeriesMetadata(BbdownMetadata metadata) =>
+    internal static bool IsSeriesMetadata(BbdowntMetadata metadata) =>
         string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 }

@@ -61,7 +61,7 @@ public class SeriesOutputPlanTests
         {
             var dir = Path.Combine(work, "改过名的系列");
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, BbdownMetadataReader.FileName),
+            File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
                 """{"version":2,"kind":"series","seriesId":6231,"seriesTitle":"明日方舟","seasons":[]}""");
 
             Assert.Equal(dir, SeriesOutputPlan.FindExistingSeriesDirectory(work, 6231, "明日方舟"));
@@ -82,7 +82,7 @@ public class SeriesOutputPlanTests
             var dir = Path.Combine(work, "明日方舟");
             var season = Path.Combine(dir, "黎明前奏 日配版");
             Directory.CreateDirectory(season);
-            File.WriteAllText(Path.Combine(season, BbdownMetadataReader.FileName),
+            File.WriteAllText(Path.Combine(season, BbdowntMetadataReader.FileName),
                 """{"url":"https://www.bilibili.com/bangumi/play/ss43057","seasonId":43057,"pages":[{"page":1}]}""");
 
             Assert.Equal(dir, SeriesOutputPlan.FindExistingSeriesDirectory(work, 6231, "明日方舟"));
@@ -101,7 +101,7 @@ public class SeriesOutputPlanTests
         {
             var dir = Path.Combine(work, "明日方舟");
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, BbdownMetadataReader.FileName),
+            File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
                 """{"url":"https://www.bilibili.com/bangumi/play/ss46628","seasonId":46628,"pages":[{"page":1}]}""");
 
             Assert.Null(SeriesOutputPlan.FindExistingSeriesDirectory(work, 6231, "明日方舟"));

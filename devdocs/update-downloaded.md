@@ -6,11 +6,11 @@
 
 - CLI：`BBDownT update-downloaded [<目录>] [根命令的全部选项]`，短名 `ud`。`<目录>` 缺省为当前目录（回落顺序：位置参数 → `--work-dir` → 当前目录）。
 - 无 HTTP 入口：扫描目录不落在 `MyOption` 上，`ServeRequestOptions` 继承不到它，服务器任务无法触发追更。
-- 独占刷新模式：`--danmaku-only`（只刷弹幕）、`--metadata-only`（只刷元数据）、`--export-metadata`（只把元数据写到视频外部，见后文）与 `--json-only`（只迁移 bbdown.json，见下文）。`--sub-only`/`--cover-only`/`--video-only`/`--audio-only`/`--download-all`/`--interactive` 在 `UpdateDownloaded.Validate` 里直接拒绝；`--only-show-info` 允许当干跑。
+- 独占刷新模式：`--danmaku-only`（只刷弹幕）、`--metadata-only`（只刷元数据）、`--export-metadata`（只把元数据写到视频外部，见后文）与 `--json-only`（只迁移 bbdownt.json，见下文）。`--sub-only`/`--cover-only`/`--video-only`/`--audio-only`/`--download-all`/`--interactive` 在 `UpdateDownloaded.Validate` 里直接拒绝；`--only-show-info` 允许当干跑。
 
-## bbdown.json 的两个新字段
+## bbdownt.json 的两个新字段
 
-`Program.WriteBbdownMetadata` 新增 `BbdownMarkers(SelectPage, DanmakuFormats)` 入参，只在有值时写键：
+`Program.WriteBbdowntMetadata` 新增 `BbdowntMarkers(SelectPage, DanmakuFormats)` 入参，只在有值时写键：
 
 | 键 | 值 | 来源 |
 |---|---|---|
@@ -19,36 +19,36 @@
 
 不写 `null`/`false`：写元数据总是先读回既有 JSON 再合并，缺省即保留历史值，因此一次不带 `-dd` 的重跑不会把已记录的弹幕标记抹掉。`selectPage` 额外只增不降级（`ShouldRecordSelectPage`）：记成 `ALL` 之后，用户单独补下一集（`-p 3`）会把 `3` 写回来，但那等于把目录从"按全集下载过"里踢出去，之后 `ud` 不再自动追更它，所以 `ALL` 粘性保留。三个调用点（`--danmaku-only` 分支、正常下载完成、`HandleExistingOutput`）都收到同一份 markers，所以旧目录在首次追更时即被补写新字段。
 
-`BbdownMarkers` 挂在 `DownloadPagesAsync` 里构造，因为"本次是否覆盖全部分P"只有在那里才知道（`GetSelectedPages` 返回 `null` 即 ALL）；`downloadDanmaku` 本来就是 `DownloadPageAsync` 的入参。
+`BbdowntMarkers` 挂在 `DownloadPagesAsync` 里构造，因为"本次是否覆盖全部分P"只有在那里才知道（`GetSelectedPages` 返回 `null` 即 ALL）；`downloadDanmaku` 本来就是 `DownloadPageAsync` 的入参。
 
-## bbdown.json v2 结构（2026-10-11 扩展）
+## bbdownt.json v2 结构（2026-10-11 扩展）
 
-写键核心收敛为 `Program.UpdateBbdownMetadata(dir, sourceId, title, markers, details, pageUpdates)`，`WriteBbdownMetadata` 是它的"单文件条目"封装。新增键与写值规则：
+写键核心收敛为 `Program.UpdateBbdowntMetadata(dir, sourceId, title, markers, details, pageUpdates)`，`WriteBbdowntMetadata` 是它的"单文件条目"封装。新增键与写值规则：
 
 | 键 | 值 | 来源 | 写值规则 |
 |---|---|---|---|
 | `version` | `2` | 固定 | 每次写出都置 2，旧 v1 文件合并写入时自动升级 |
 | `media.aid/bvid/epid/ownerName/pubTime` | view 级媒体元数据 | `Page`（view/season 接口） | 非空/`pubTime>0` 才写；合并进既有子对象 |
-| `download.filePattern/multiFilePattern/encodingPriority/dfnPriority/audioLanguage/subtitleLanguage/aria2c` | 可重放参数快照 | `BbdownDownloadOptions.From(MyOption)` | 空串/false 不写；"最新非默认值覆盖"，第二次没给则保留旧值 |
+| `download.filePattern/multiFilePattern/encodingPriority/dfnPriority/audioLanguage/subtitleLanguage/aria2c` | 可重放参数快照 | `BbdowntDownloadOptions.From(MyOption)` | 空串/false 不写；"最新非默认值覆盖"，第二次没给则保留旧值 |
 | `pages[].title/cid/dur/res` | view 级分P数据 | `Page` | 始终可写（json-only/试看响应也有） |
 | `pages[].quality/fps/codecs/audioCodecs` | 实际选中流 | playurl 选中的 `Video`/`Audio` | 试看响应（`parsedResult.IsPreviewOnly`）时不写，保留旧值 |
 | `extra` | 自由扩展位 | — | 程序从不生成、从不删除 |
 
 合并兼容性：`pages[]` 条目替换改为"克隆旧 JsonObject → 覆盖本次有值键 → 放回"，所以本次缺席的键（旧 `file`、旧流级信息）与双方都不认识的键（顶层与条目两级）都原样保留，外部脚本写入的数据不会被洗掉。
 
-载体类型（均在 `Program` 内）：`BbdownPageDetails(Media, Stream, Download)` 每分P构造一次，`From(p, video, audio, includeStream, option)`；`includeStream=false` 表示本次没有可信的流信息。`DownloadPageAsync` 在试看校验之后构造，DASH 分支用选中轨道、DURL 分支没有轨道信息。
+载体类型（均在 `Program` 内）：`BbdowntPageDetails(Media, Stream, Download)` 每分P构造一次，`From(p, video, audio, includeStream, option)`；`includeStream=false` 表示本次没有可信的流信息。`DownloadPageAsync` 在试看校验之后构造，DASH 分支用选中轨道、DURL 分支没有轨道信息。
 
 ## --json-only 迁移模式
 
-`BBDownT ud <目录> --json-only`（或根命令 `BBDownT <视频> --json-only`）：只更新 `bbdown.json`，不调 playurl、不写任何媒体文件。
+`BBDownT ud <目录> --json-only`（或根命令 `BBDownT <视频> --json-only`）：只更新 `bbdownt.json`，不调 playurl、不写任何媒体文件。
 
-- **实现**：`DownloadPagesAsync` 在 plan 计算后、runner 之前早退（`Program.UpdateBbdownJsonOnly`）。页集合复用 `plan.Pages`（显式 `-p` 可收窄，缺省全集，新集也会建无 `file` 条目）。
-- **目标目录**：ud 场景由 `BuildChild` 直通 `metadata.Dir`（`MyOption.BbdownJsonDir`，`ForBatchVideo` 会重置），免疫 `-F/-M` 漂移；根命令场景回落 `FormatSavePath` 推导。
+- **实现**：`DownloadPagesAsync` 在 plan 计算后、runner 之前早退（`Program.UpdateBbdowntJsonOnly`）。页集合复用 `plan.Pages`（显式 `-p` 可收窄，缺省全集，新集也会建无 `file` 条目）。
+- **目标目录**：ud 场景由 `BuildChild` 直通 `metadata.Dir`（`MyOption.BbdowntJsonDir`，`ForBatchVideo` 会重置），免疫 `-F/-M` 漂移；根命令场景回落 `FormatSavePath` 推导。
 - **语义**：迁移不改写用法标记（markers 传 `default`，`selectPage`/`danmakuFormats` 保留历史值）；`--only-show-info` 下是干跑不落盘；与 `--danmaku-only`/`--metadata-only` 互斥（`UpdateDownloaded.Validate`），与其他独占模式同给时 `HandleConflictingOptions` 显式忽略。它不算 artifact-only 模式，更新的是全部分P。
 
 ## 大会员门槛分析（为什么 json-only 无需大会员）
 
-`bbdown.json` 的全部数据只有两个来源，都不经过 playurl：
+`bbdownt.json` 的全部数据只有两个来源，都不经过 playurl：
 
 1. **view/season 接口**（`VInfo`/`PagesInfo`）：`media` 各键与 `pages[].title/cid/dur/res`。`Page` 自带 `aid/cid/epid/title/dur/res/pubTime/ownerName/bvid`（`Entity.cs`），这些不是会员门槛数据。
 2. **本地命令行参数**（`MyOption`）：`download` 快照与 markers。
@@ -58,24 +58,24 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 - `--json-only` 全程不进 playurl → 无大会员（甚至无登录）即可完成旧目录迁移。
 - `--metadata-only` 借 `CheckPreviewMetadataRefresh` 的 ffprobe 时长校验（既有文件时长 ≥ 整集，1% 容差）对完整正片放行 ffmpeg 元数据刷新，同样可用。
 - 反向场景（接口能拿到完整正片、已存在文件却是旧版留下的试看片段）由 `HandlePreviewExistingOutput` 处理：时长不足整集即重新下载覆盖；`--metadata-only` 无法修复试看片段，返回 Failed 并提示去掉该参数重下。判定与 `CheckPreviewMetadataRefresh` 共用 `IsDurationShorterThanEpisode`（1% 容差，≥3s），接口未给整集时长或 ffprobe 不可用时保守维持跳过。
-- 唯一拿不到的是流级字段（`quality/fps/codecs/audioCodecs`）；试看响应绝不能把这些值写进 bbdown.json（它们不代表当初下载的流），合并语义下旧值保留、无值缺省，不影响追更。
+- 唯一拿不到的是流级字段（`quality/fps/codecs/audioCodecs`）；试看响应绝不能把这些值写进 bbdownt.json（它们不代表当初下载的流），合并语义下旧值保留、无值缺省，不影响追更。
 
 ## 扫描与筛选
 
-`BbdownMetadataReader.TryRead` 是纯 IO：坏 JSON、无 `bbdown.json`、既无 `url` 又无 `sourceId` 都返回 `null`，绝不抛给调用方。`Scan` 对返回 `null` 的目录分两种口径播报：目录里**有** `bbdown.json` 却读不出来源 → `LogWarn`（这种目录整目录零产出，静默跳过只会被当成"莫名其妙被落下"）；根本没有该文件 → `LogDebug`（追更仓库根时 `logs/`、编码目录这类兄弟目录属正常）。
+`BbdowntMetadataReader.TryRead` 是纯 IO：坏 JSON、无 `bbdownt.json`、既无 `url` 又无 `sourceId` 都返回 `null`，绝不抛给调用方。`Scan` 对返回 `null` 的目录分两种口径播报：目录里**有** `bbdownt.json` 却读不出来源 → `LogWarn`（这种目录整目录零产出，静默跳过只会被当成"莫名其妙被落下"）；根本没有该文件 → `LogDebug`（追更仓库根时 `logs/`、编码目录这类兄弟目录属正常）。
 
 - 目录入选按模式分三条线（`IsEligibleDirectory(metadata, parent)`）：
-  - `--json-only` 是迁移，页集合来自接口，只要目录有可读的 `bbdown.json` 就入选，不受全集证据限制。
+  - `--json-only` 是迁移，页集合来自接口，只要目录有可读的 `bbdownt.json` 就入选，不受全集证据限制。
   - `--danmaku-only`/`--metadata-only` 的作用范围是 `pages[]` 记过的分P，因此只要求 `pages.Count > 0`；一条记录也没有就跳过（空范围会退回 `GetSelectedPages`，"只刷元数据"会变质成"下载整季"），显式 `-p ALL` 也不能凭空造出刷新范围。
   - 常规追更要补新集，才需要"当初按全集下载"的证据：`pages.Count > 1`（旧版文件没有 `selectPage`，多P目录本身就是证据）或 `selectPage == ALL`。显式 `-p ALL` 或显式 `-dd` 令该筛选作废——单P目录重放出的分P集合由 url 自己决定：`ep`/`ss`/`?p=N` 都被接口锁定到那一集，只有裸 `BV`/`av` 与 `md` 链接才会展开成全集追更；记录里写着更窄 `-p` 的目录不作废（当初刻意只下了某几集，补弹幕请用 `--danmaku-only`）。
 - 弹幕刷新：`danmakuFormats` 存在，或每个 `pages[]` 条目都记载了 `xml`/`ass`。显式 `-dd` 强制刷新；`--danmaku-only` 更是无条件刷新（`Program.cs` 里 `downloadDanmaku = DownloadDanmaku || DanmakuOnly`），故 `WillRefreshDanmaku` 与逐目录日志都用它，否则会把真要刷的弹幕标成"跳过"。
-- 弹幕文件的"已存在则跳过"判定只在 ud 之外生效：`Program.ShouldSkipDanmakuDownload(myOption, savePath, formats)` 在 `DownloadPageAsync` 的 DASH 分支里先于下载检查本次要写出的每种格式（`-ddf` 决定），齐全就整段跳过并打日志，缺任意一个就走正常下载流程补齐（不复用已有 xml 转 ass）。ud 的 child 一律带 `MyOption.RefreshExistingDanmaku`（由 `BuildChild` 置真，与 `DownloadDanmaku` 是否开启无关），所以那里永远重新下载覆盖——刷新弹幕正是追更的语义，也是根命令与 ud 在这条链上唯一的差异点。该字段是 internal（`ServeRequestOptions` 继承 `MyOption`，但 source-gen 只收 public 属性），serve 任务拿不到 ud 语义，因此它们与根命令一样会跳过齐全的弹幕文件。跳过时 `--danmaku-only` 仍写 bbdown.json 并返回 `ExclusiveArtifact`（**不能**返回 `AlreadyExists`：后者被 `ShouldArchive` 收进归档，等于把"只下载弹幕"标记成"整集已下载"）。
+- 弹幕文件的"已存在则跳过"判定只在 ud 之外生效：`Program.ShouldSkipDanmakuDownload(myOption, savePath, formats)` 在 `DownloadPageAsync` 的 DASH 分支里先于下载检查本次要写出的每种格式（`-ddf` 决定），齐全就整段跳过并打日志，缺任意一个就走正常下载流程补齐（不复用已有 xml 转 ass）。ud 的 child 一律带 `MyOption.RefreshExistingDanmaku`（由 `BuildChild` 置真，与 `DownloadDanmaku` 是否开启无关），所以那里永远重新下载覆盖——刷新弹幕正是追更的语义，也是根命令与 ud 在这条链上唯一的差异点。该字段是 internal（`ServeRequestOptions` 继承 `MyOption`，但 source-gen 只收 public 属性），serve 任务拿不到 ud 语义，因此它们与根命令一样会跳过齐全的弹幕文件。跳过时 `--danmaku-only` 仍写 bbdownt.json 并返回 `ExclusiveArtifact`（**不能**返回 `AlreadyExists`：后者被 `ShouldArchive` 收进归档，等于把"只下载弹幕"标记成"整集已下载"）。
 - 分P选择：入选原因是 `ALL` 或旧文件多P时，重放 `-p ALL` 以取到新集；显式 `-p` 优先。
 - `--danmaku-only`/`--metadata-only` 把 `pages[]` 的页号交给 `MyOption.UpdateRecordedPages`，`DownloadPagesAsync` 用 `Program.RetainRecordedPages` 与接口当前分P取交集。不能拼成 `"1,2,3"` 丢给 `PageSelectionParser`：它对越界集号抛 `ArgumentException`，而撤集、`ss` 重新映射到别的季、目录改名都会让记载页号越界。
 
 ## 执行目录不变式
 
-`ExecDir` 恒为"含 `bbdown.json` 的目录的父目录"。默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，成品写在 `<父>/<标题>/` 下，`bbdown.json` 就在其中；只有 CWD 为父目录时 `ShouldUseMuxedOutputCache` 才命中既有成品，"跳过已下完的集"才成立。
+`ExecDir` 恒为"含 `bbdownt.json` 的目录的父目录"。默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，成品写在 `<父>/<标题>/` 下，`bbdownt.json` 就在其中；只有 CWD 为父目录时 `ShouldUseMuxedOutputCache` 才命中既有成品，"跳过已下完的集"才成立。
 
 默认模板过去用 `<pageNumberWithZero>`，而它的补零宽度是 `pagesCount.ToString().Length`（`Program.cs` 里 `pagesCount = vInfo.PagesInfo.Count`）——番剧更新集数跨过 9→10 就换宽度，同一集拼出另一个文件名，"已存在"检查失效而重下一遍（追更时集数一直在长，所以番剧最容易踩）。改用 `<pageNumber>` 后文件名与分P总数无关，这条漂移路径从源头消失；仍用 `-M` 自选 `<pageNumberWithZero>` 的用户得自己保证每次模板一致。
 
@@ -97,7 +97,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ### 参数
 
-三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdownJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
+三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdowntJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
 
 校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em`/`-eml`/`-am` 三者互斥（同一个流程的三步，实现里收成一次 `sidecarSteps` 计数，免得两两列规则长成一堆分支）；三者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 与 `-eml` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它们按目录扫描整棵目录树，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写），`-eml + --use-mp4box` 同理（抽流只有 ffmpeg 会做）。
 
@@ -105,7 +105,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ### sidecar 形态
 
-每个视频旁：`<视频名>.meta.json` + `<视频名>.meta/`（`cover.jpg`、`sub-N.srt|ass`）。**没有**复用 `bbdown.json`：后者是"这个目录当初怎么下的"的登记簿（目录级、读-改-写、全局锁），sidecar 是"待办工作"，而且并发时以 `(sidecar → 视频)` 为工作单元才是"一个工人、一个输入、一个输出、零共享文件"，否则 N 个工人要抢同一份目录级 JSON。读写走 `JsonNode` DOM（抄 `BbdownMetadataReader` 的"任何异常都只当没有元数据"），写经 `MediaOutput.Write` 原子落盘，`MetadataSidecarIO.Read` 把 `media.file` 与附属文件名解析成绝对路径。
+每个视频旁：`<视频名>.meta.json` + `<视频名>.meta/`（`cover.jpg`、`sub-N.srt|ass`）。**没有**复用 `bbdownt.json`：后者是"这个目录当初怎么下的"的登记簿（目录级、读-改-写、全局锁），sidecar 是"待办工作"，而且并发时以 `(sidecar → 视频)` 为工作单元才是"一个工人、一个输入、一个输出、零共享文件"，否则 N 个工人要抢同一份目录级 JSON。读写走 `JsonNode` DOM（抄 `BbdowntMetadataReader` 的"任何异常都只当没有元数据"），写经 `MediaOutput.Write` 原子落盘，`MetadataSidecarIO.Read` 把 `media.file` 与附属文件名解析成绝对路径。
 
 关键是 `original.formatTags`/`original.streams`：`BBDownTMuxer.UpdateMetadata` 用 `-map_metadata:g -1 -map_metadata:s -1` 关闭了继承，音频语言、字幕标题这些接口拿不到的标签必须透传，今天靠 `MediaProbe.ReadTags(savePath)` 现读（`Program.cs:1420`）。导出时把它读回来落盘，写回阶段才可能"零探测原文件"。章节同理：导出侧就把"三层来源"算成最终值（见下），写回只认一个数组，`preserved.Chapters` 恒为空。`media.hasVideoStream` 由流级标签推出 `audioOnly`，`media.sizeBytes` 用于陈旧判定。
 
@@ -115,7 +115,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 导出**不下载任何媒体、不解析可选流**，但会为章节读一次播放响应（见下），所以"导出完全不碰 playurl"的说法只在不需要番剧分段时成立。
 
-每步都尽力而为、单分P失败只记日志：定位成片（优先 `UpdateRecordedFiles[page]` 拼 `BbdownJsonDir`，免疫 `-F/-M` 漂移；退回 `BuildMetadataRefreshPath`，两个候选的完整路径都会在跳过日志里给出）→ `ReadTags` → 时长不足整集则跳过（`IsDurationShorterThanEpisode`，替掉会员门控的 `CheckPreviewMetadataRefresh`）→ 整体重建附属目录 → 章节 → 字幕按 `sub-N` 序号命名（`lan` 里可能带 `/`，序号让写读两侧顺序天然一致）→ 封面 → 写 sidecar。`pubTime` 取 `p.pubTime`（与刷新路径一致，注意首次混流用的是 `vInfo.PubTime`，两者不同源）。
+每步都尽力而为、单分P失败只记日志：定位成片（优先 `UpdateRecordedFiles[page]` 拼 `BbdowntJsonDir`，免疫 `-F/-M` 漂移；退回 `BuildMetadataRefreshPath`，两个候选的完整路径都会在跳过日志里给出）→ `ReadTags` → 时长不足整集则跳过（`IsDurationShorterThanEpisode`，替掉会员门控的 `CheckPreviewMetadataRefresh`）→ 整体重建附属目录 → 章节 → 字幕按 `sub-N` 序号命名（`lan` 里可能带 `/`，序号让写读两侧顺序天然一致）→ 封面 → 写 sidecar。`pubTime` 取 `p.pubTime`（与刷新路径一致，注意首次混流用的是 `vInfo.PubTime`，两者不同源）。
 
 **章节必须与混流同源**：`ExportOnePageSidecar` 的取章节顺序是 `FetchPointsAsync`（player 接口 `view_points`）→ 播放响应的 `ExtraPoints`（`Parser.ExtractTracksAsync(...)`，`aidOri` 形如 `ep:` 才认得出番剧，必须透传原串）→ 文件已有章节，与 `Program.cs:727`+`:805-808`+`UpdateMetadata` 的 `preserved.Chapters` 回退逐层对应。第二层缺失时的表现是"刷新看起来没生效"：番剧的 `view_points` 基本为空，于是直接退到第三层，把改名之前写进文件的 `正片`/空标题原样抄回 sidecar（2026-10-13 线上实测：BLOOM 章节停在 1332 而整集 1415、成龙历险记 4 段全空标题）。第二层只在第一层为空时才发请求，失败（会员受限/风控）只警告并继续走第三层，不中断该页导出；分段与是否登录、是否试看无关（`devdocs/bangumi-chapters.md` 实测）。
 
@@ -123,7 +123,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ### 写回路径
 
-`MetadataApply.RunAsync` 在 `UpdateDownloaded.RunAsync` 里 `ResolveTargets` 之前分派（扫描根先抽成 `ResolveScanDir`）。它绕开 `ExecuteWorkAsync`/`SetUpWork`：那条链每次都 `CheckLogin` + view/season、写 `Config.*`、写 `HTTPUtil.UserAgent`，尤其 `Environment.CurrentDirectory = dir`（`Program.Methods.cs:576`）是进程全局的，`(目录 × 文件)` 并发必然互相踩——`UpdateDownloaded.cs` 里"必须在任何一次 chdir 之前定住扫描根"的注释就是同一条约束。因此写回全程绝对路径、不 chdir、不写 `bbdown.json`、不起 HTTP；ffmpeg/ffprobe 在扇出前解析一次，worker 内只读。
+`MetadataApply.RunAsync` 在 `UpdateDownloaded.RunAsync` 里 `ResolveTargets` 之前分派（扫描根先抽成 `ResolveScanDir`）。它绕开 `ExecuteWorkAsync`/`SetUpWork`：那条链每次都 `CheckLogin` + view/season、写 `Config.*`、写 `HTTPUtil.UserAgent`，尤其 `Environment.CurrentDirectory = dir`（`Program.Methods.cs:576`）是进程全局的，`(目录 × 文件)` 并发必然互相踩——`UpdateDownloaded.cs` 里"必须在任何一次 chdir 之前定住扫描根"的注释就是同一条约束。因此写回全程绝对路径、不 chdir、不写 `bbdownt.json`、不起 HTTP；ffmpeg/ffprobe 在扇出前解析一次，worker 内只读。
 
 配对方式是**枚举 sidecar 而不是枚举视频**：`Directory.EnumerateFiles(root, "*.meta.json", AllDirectories)` → 解析出绝对视频路径 → 按视频路径去重（两个工人动同一个文件时 ffmpeg 会锁输入）。坏 JSON、视频不存在、视频在导出后大小变了（`media.sizeBytes` 对不上）都只记录并跳过。用大小而不是修改时间做陈旧判定：拷贝、改属性、目录迁移都会刷新 mtime 而内容没变，误报太多；大小变了则一定是重下过。
 
@@ -157,7 +157,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 **两条不变量**：发布永远是一次同卷 rename（原文件只被打开这一次，拷贝没跑完绝不可能伤到它）；不启用该选项时行为与今天逐字相同。后者是验收线——`MediaOutputTests.SuccessPublishesOnlyAfterWriterCompletes` 那句"暂存必须在目标目录"以及全套既有用例一字未改地继续通过。
 
-机制是一个暂存名、两个家：`MediaOutput.Write` 新增可选第三参 `MediaScratch?`，同一个 `StagedNameFor` 出的名字既用在暂存卷（`working`）也用在目标卷（`staged`），于是清扫规则两处只有一条、投递只是同名跨目录复制、所有靠文件名判据的既有测试桩不用改。`working != staged` 时先 `scratch.Deliver` 再比对长度（O(1) 兜住半截拷贝），最后照旧 `File.Move`。暂存路径是 ffmpeg 的最后一个输出参数，所以 `BBDownTMuxer` 零改动；`StagedDurationDiffers` 只 ffprobe 传入的路径，跨卷无感。写 `Write` 加参数而不是读全局，是因为现有约 10 个调用点里 sidecar/bbdown.json/分片合并/首次混流都继续用二参形式——"这些小写入绝不走暂存卷"因此是编译期事实，不靠人记。
+机制是一个暂存名、两个家：`MediaOutput.Write` 新增可选第三参 `MediaScratch?`，同一个 `StagedNameFor` 出的名字既用在暂存卷（`working`）也用在目标卷（`staged`），于是清扫规则两处只有一条、投递只是同名跨目录复制、所有靠文件名判据的既有测试桩不用改。`working != staged` 时先 `scratch.Deliver` 再比对长度（O(1) 兜住半截拷贝），最后照旧 `File.Move`。暂存路径是 ffmpeg 的最后一个输出参数，所以 `BBDownTMuxer` 零改动；`StagedDurationDiffers` 只 ffprobe 传入的路径，跨卷无感。写 `Write` 加参数而不是读全局，是因为现有约 10 个调用点里 sidecar/bbdownt.json/分片合并/首次混流都继续用二参形式——"这些小写入绝不走暂存卷"因此是编译期事实，不靠人记。
 
 `MediaScratch.Resolve(optionValue, destinationDir, freeSpaceProbe)` 决定要不要真的换卷，返回 null 就等于今天的行为，且顺序固定、每种只打一行：值空白（完全静默）→ 展开环境变量并 `GetFullPath` → 与目标只比 `Path.GetPathRoot`（同卷 `LogDebug` 退回；Windows 用 `OrdinalIgnoreCase`，沿用 `MediaOutput.DeleteInput` 的比较写法；不引入 `GetVolumeNameForVolumeMountPoint` 之类的 P/Invoke，两个分区同物理盘会判成不同卷从而白拷一遍，只慢不错）→ `CreateDirectory` + 试探写一字节再删（建目录对已存在的只读目录会静默成功，"可写不可删"是企业策略机的真实场景）→ 每次运行一次的 `SweepStaleScratch`。余量用 `DriveInfo(GetPathRoot(dir)).AvailableFreeSpace`（尊重配额与保留块，不是 `TotalFreeSpace`），UNC 会让它抛 `ArgumentException`，包 try/catch 后 null 表示"测不出 = 不设限"，失败开放。解析结果按 `(暂存目录, 目标卷根)` 记忆：正常下载链路每个视频都跑一次 `SetUpWork`，没有这张表就会在每个文件上重扫暂存目录（真实 `%TEMP%` 上是 O(n²)），还会把同一句退回警告刷几十遍。
 
@@ -201,7 +201,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 ### 扫描与调度
 
-`MetadataExportLocal.Collect` 与 `MetadataApply.Collect` 方向相反（那里"有 sidecar 才找视频"，这里"有视频就产 sidecar"），所以不复用。幂等跳过这里敢用 mtime 而 `MetadataApply` 刻意不用：那边判"导出后视频是否被换过"（拷贝会白刷 mtime，误报率高，只用 size）；这边判"自上次导出后有没有再被写过"，`updatedAt` 取的是导出那一刻，mtime 早于它就必然没被写过，方向上偏保守（只会多跑一次，不会误当已导出现），再叠 size 与素材存在性三道闸门。同目录有 `bbdown.json` 时按 `pages[].file` 命中顺带填 `sourceUrl`/`page`（纯本地、读不出就留空），但**它的缺失绝不改变处理范围**。
+`MetadataExportLocal.Collect` 与 `MetadataApply.Collect` 方向相反（那里"有 sidecar 才找视频"，这里"有视频就产 sidecar"），所以不复用。幂等跳过这里敢用 mtime 而 `MetadataApply` 刻意不用：那边判"导出后视频是否被换过"（拷贝会白刷 mtime，误报率高，只用 size）；这边判"自上次导出后有没有再被写过"，`updatedAt` 取的是导出那一刻，mtime 早于它就必然没被写过，方向上偏保守（只会多跑一次，不会误当已导出现），再叠 size 与素材存在性三道闸门。同目录有 `bbdownt.json` 时按 `pages[].file` 命中顺带填 `sourceUrl`/`page`（纯本地、读不出就留空），但**它的缺失绝不改变处理范围**。
 
 扇出照 `MetadataApply.FanOutAsync` 的形状（`Parallel.ForEachAsync` + `Math.Clamp(ConcurrentMux,1,16)`，`--debug` 强制串行，每 worker 成块日志）。全程绝对路径、不 chdir，每个工作单元"一个视频 → 它自己的 sidecar 与附属目录"，零共享文件，因此并发安全；`-cm` 的既有语义（NAS/机械盘建议 1-2）同样适用。不做暂存盘预检：产物只是几百 KB 的 srt 与几十 KB 的图，空间预检收益为 0。
 

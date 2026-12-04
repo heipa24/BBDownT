@@ -56,7 +56,7 @@ public class MetadataExportTests : IDisposable
         MetadataExport = true,
         SkipSubtitle = true,
         SkipCover = true,
-        BbdownJsonDir = dir,
+        BbdowntJsonDir = dir,
         UpdateRecordedFiles = new Dictionary<int, string> { [1] = videoName },
         UpdateRecordedPages = [1]
     };
@@ -271,7 +271,7 @@ public class MetadataExportTests : IDisposable
     }
 
     [Fact]
-    public async Task ExportFollowsTheCurrentTemplate_WhenBbdownJsonRecordedNoFileName()
+    public async Task ExportFollowsTheCurrentTemplate_WhenBbdowntJsonRecordedNoFileName()
     {
         var video = CreateVideo("番剧标题.mp4");
         Directory.SetCurrentDirectory(root);

@@ -43,18 +43,18 @@
 
 `SeriesOutputPlan.ApplyTemplateVariables` 是预替换：在模板交给 `Program.FormatSavePath` 之前，就把两个变量换成清洗过（`BangumiOutputDirectoryResolver.CleanTitle`，路径分隔符转 `_`）的字面量。所以它们不是 `FormatSavePath` 的新变量，对 `-F` 和 `-M` 都生效，普通下载不受影响（只有 `-S` 流程调用替换）。
 
-系列目录定位：`SampleSavePath` 用第一季 + 第一分P 生成一条样例保存路径，`LocateSeriesDirectory` 从样例文件名逐级向上找目录名等于 `seriesTitle` 的那一级。模板里没有 `<seriesTitle>` 时没有系列层：整批平铺在当前目录，告警"本次不写系列级 bbdown.json"。
+系列目录定位：`SampleSavePath` 用第一季 + 第一分P 生成一条样例保存路径，`LocateSeriesDirectory` 从样例文件名逐级向上找目录名等于 `seriesTitle` 的那一级。模板里没有 `<seriesTitle>` 时没有系列层：整批平铺在当前目录，告警"本次不写系列级 bbdownt.json"。
 
 **模板没写 `<seriesTitle>` 但目录已存在**：`SeriesOutputPlan.FindExistingSeriesDirectory` 在工作目录（`Environment.CurrentDirectory`）的直接子目录里找本系列的容器目录，两级判定：
 
-1. 目录的 `bbdown.json` 是 `kind: "series"`，且 `seriesId` 相等（`seriesId` 缺失时退回 `seriesTitle` 相等）。目录被用户改过名也能找到，前缀用真实目录名。
-2. 目录名等于清洗后的系列名，且它自己的 `bbdown.json` 不是普通季清单，同时至少有一个子目录带 `bbdown.json`——即"已经是按季分层的容器"。这一级是为了接管旧结构（系列 json 是后来才有的功能），但又不会把直接放着视频/季 json 的扁平目录误升级：那种目录一旦写进系列清单，季自己的来源信息就被顶掉了。
+1. 目录的 `bbdownt.json` 是 `kind: "series"`，且 `seriesId` 相等（`seriesId` 缺失时退回 `seriesTitle` 相等）。目录被用户改过名也能找到，前缀用真实目录名。
+2. 目录名等于清洗后的系列名，且它自己的 `bbdownt.json` 不是普通季清单，同时至少有一个子目录带 `bbdownt.json`——即"已经是按季分层的容器"。这一级是为了接管旧结构（系列 json 是后来才有的功能），但又不会把直接放着视频/季 json 的扁平目录误升级：那种目录一旦写进系列清单，季自己的来源信息就被顶掉了。
 
 命中后 `MyOption.WithTemplatePrefix` 把目录名并进 `-F`/`-M` 前缀（模板为空时以 `Program` 的默认模板为底再拼），子任务照常走原有链路；`seriesDir` 也指向该目录，`SeriesMetadata.Initialize` 接着写清单，已有季条目与未知键保留。没命中才退回平铺并告警。绝对路径模板不加前缀。
 
 子任务构造（`BuildChild`）：`parent.ForBatchVideo($"ss{seasonId}", workDir)`，写 `SelectPage = DescribePages(...)`、`SelectPageSpecified = true`。后者是必须的——不显式给 `-p` 时 `ss` 入口会被解析成"第一集"并只下一集。
 
-## 系列目录的 bbdown.json
+## 系列目录的 bbdownt.json
 
 与季目录那份完全分开，`kind` 为 `"series"`：
 
@@ -79,9 +79,9 @@
 
 ## ud 集成
 
-`BbdownMetadataReader` 读 `kind`，`kind == "series"` 的文件允许没有 `url`（系列 json 不记季链接）。`UpdateDownloaded.ResolveTargets`：
+`BbdowntMetadataReader` 读 `kind`，`kind == "series"` 的文件允许没有 `url`（系列 json 不记季链接）。`UpdateDownloaded.ResolveTargets`：
 
-- 目标是系列目录 → `ExecDir` 为系列目录，`MetadataDirs` 展开成它的季子目录（`EnumerateSeasonDirs`，只收含 `bbdown.json` 且 `kind != series` 的直接子目录）；
+- 目标是系列目录 → `ExecDir` 为系列目录，`MetadataDirs` 展开成它的季子目录（`EnumerateSeasonDirs`，只收含 `bbdownt.json` 且 `kind != series` 的直接子目录）；
 - 目标是仓库根 → 系列目录被穿透展开，与普通目录并列；
 - 目标是季目录 → 行为不变，`ExecDir` 仍取父目录。
 
@@ -125,9 +125,9 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - 单P：`[P{全集序号}]{分区内序号} <videoTitle>`（`UgcSeriesPlan.SinglePagePattern`）
 - 多P：同上再追加 `_P<pageNumber>_<pageTitle>`（`MultiPagePattern`）
 
-`BuildUgcChild` 把 `WorkDir` 与 `BbdownJsonDir` 都指向分区目录，`SelectPage="ALL"`、`SelectPageSpecified=true`，并带上 `PartitionContext`（分区身份 + 全局/分区序号）。
+`BuildUgcChild` 把 `WorkDir` 与 `BbdowntJsonDir` 都指向分区目录，`SelectPage="ALL"`、`SelectPageSpecified=true`，并带上 `PartitionContext`（分区身份 + 全局/分区序号）。
 
-### 分区目录的 bbdown.json
+### 分区目录的 bbdownt.json
 
 `kind` 为 `"partition"`，`PartitionMetadata.Update` 按 bvid 合并 `sources[]`，保留未知键，原子写 + 独立 `WriteLock`：
 
@@ -142,7 +142,7 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 | `sources[].globalIndex` / `localIndex` | 重建 `[Px]y` 前缀的依据 |
 | `sources[].pages[]` | 与普通目录同构：`page`/`file`/`xml`/`ass`/`proto`/`title`/`cid`/`dur`/`res`/流信息 |
 
-顶层 `url` 兼容旧读取写第一个来源（`BbdownMetadataReader` 在 partition 无顶层 `url` 时回退到 `sources[0].url`）。
+顶层 `url` 兼容旧读取写第一个来源（`BbdowntMetadataReader` 在 partition 无顶层 `url` 时回退到 `sources[0].url`）。
 
 ### 批量调度
 
@@ -152,7 +152,7 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 
 ### ud 支持
 
-`ResolveTargets` 把 `kind == "partition"` 的目录当作"成品就在本目录"的单元，`ExecDir` 返回自身。`Scan` 把它展开成每个 source 一条 `BbdownMetadata`（`Url`/`Pages` 来自 source，`SelectPage="ALL"`，带 `GlobalIndex`/`LocalIndex`）。`BuildChild` 对 partition 重新设置 `WorkDir`/`BbdownJsonDir`，按 `globalIndex`/`localIndex` 重建 `SinglePagePattern`/`MultiPagePattern`，并把 `pages[].file` 放进 `UpdateRecordedFiles`——这样 `ud` 按当初的名字找到成片并跳过，序号或标题漂移也不会重下。
+`ResolveTargets` 把 `kind == "partition"` 的目录当作"成品就在本目录"的单元，`ExecDir` 返回自身。`Scan` 把它展开成每个 source 一条 `BbdowntMetadata`（`Url`/`Pages` 来自 source，`SelectPage="ALL"`，带 `GlobalIndex`/`LocalIndex`）。`BuildChild` 对 partition 重新设置 `WorkDir`/`BbdowntJsonDir`，按 `globalIndex`/`localIndex` 重建 `SinglePagePattern`/`MultiPagePattern`，并把 `pages[].file` 放进 `UpdateRecordedFiles`——这样 `ud` 按当初的名字找到成片并跳过，序号或标题漂移也不会重下。
 
 ## 已知边界
 
@@ -167,7 +167,7 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 
 - 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1222 通过，5 跳过，0 失败。
 - 干跑：`ep789546`（明日方舟，12 季）与 `ep32374`（罗小黑战记，3 季）的 `-S ALL` 列表正确；`-S "罗小黑战记"` 报多义并列出 1733/28198；`-S "不存在的季"` 列出全部候选；无 `<seriesTitle>` 模板正确告警。
-- 已有系列目录：临时目录预置 `我的明日方舟/bbdown.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdown.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" --json-only -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不接管，仍平铺到当前目录并告警。
+- 已有系列目录：临时目录预置 `我的明日方舟/bbdownt.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdownt.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" --json-only -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不接管，仍平铺到当前目录并告警。
 - UGC 干跑：`BV1NGxxzhEka`（一数「高中数学大合集」，`ugc_season 1533671`，10 分区 190 集）的 `-S ALL` 列出 10 分区 190 视频；`-S "函数=1-3" -M "x/<videoTitle>" -p 2` 告警忽略模板与 `-p`，列出 `[P17]1`、`[P18]2`、`[P19]3`。
-- UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdown.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdown.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
+- UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdownt.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdownt.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
 - 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）。

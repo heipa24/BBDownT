@@ -54,7 +54,7 @@ public class UpdateDownloadedSeriesTests : IDisposable
     {
         var seriesDir = Path.Combine(_root, name);
         Directory.CreateDirectory(seriesDir);
-        File.WriteAllText(Path.Combine(seriesDir, BbdownMetadataReader.FileName),
+        File.WriteAllText(Path.Combine(seriesDir, BbdowntMetadataReader.FileName),
             $$"""{"version":2,"kind":"series","seriesId":1157,"seriesTitle":"{{name}}","sourceUrl":"https://www.bilibili.com/bangumi/play/ep32374","seasons":[]}""");
         foreach (var season in seasonDirs)
         {
@@ -66,6 +66,6 @@ public class UpdateDownloadedSeriesTests : IDisposable
     }
 
     private static void WriteSeasonMetadata(string dir, string url, long seasonId) =>
-        File.WriteAllText(Path.Combine(dir, BbdownMetadataReader.FileName),
+        File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
             $$"""{"version":2,"url":"{{url}}","seasonId":{{seasonId}},"showSeasonType":4,"pages":[{"page":1}]}""");
 }

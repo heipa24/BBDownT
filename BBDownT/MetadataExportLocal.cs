@@ -15,7 +15,7 @@ namespace BBDownT;
 /// --export-metadata-local：与 --export-metadata 产出同样的外挂元数据(&lt;视频名&gt;.meta.json 加 .meta/ 附属目录)，
 /// 但数据源只有本地文件本身——ffprobe 读容器/流标签与章节，ffmpeg 抽封面与内嵌字幕，全程不调任何接口、不登录。
 ///
-/// 因此它和 --apply-metadata 一样按目录树扫描：不读 bbdown.json 决定范围(任何来源的视频都能处理)、
+/// 因此它和 --apply-metadata 一样按目录树扫描：不读 bbdownt.json 决定范围(任何来源的视频都能处理)、
 /// 不走下载链路、不 chdir，所有路径都是绝对路径，扇出安全。
 ///
 /// 字段映射是 <see cref="BBDownMuxMetadata.BuildContainerWrites"/> 的逆运算，所以对一个本来就带着这些标签的文件，
@@ -43,7 +43,7 @@ internal static class MetadataExportLocal
 
     private readonly record struct Report(Outcome Outcome, IReadOnlyList<string> Lines, string? Error);
 
-    /// <param name="SourceUrl">同目录 bbdown.json 恰好记着这个文件名时带上来源，只为方便人读，写回不消费它。</param>
+    /// <param name="SourceUrl">同目录 bbdownt.json 恰好记着这个文件名时带上来源，只为方便人读，写回不消费它。</param>
     /// <param name="Page">同上，是分P号；没有记录就是 0，写回同样不消费。</param>
     internal readonly record struct Candidate(string VideoPath, string? SourceUrl, int Page);
 
@@ -103,7 +103,7 @@ internal static class MetadataExportLocal
         var picked = new List<Candidate>();
         var skippedCount = 0;
         var recordsFor = "";
-        BbdownMetadata? records = null;
+        BbdowntMetadata? records = null;
 
         foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
                      .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
@@ -145,7 +145,7 @@ internal static class MetadataExportLocal
             if (!string.Equals(recordsFor, directory, StringComparison.Ordinal))
             {
                 recordsFor = directory;
-                records = BbdownMetadataReader.TryRead(directory);
+                records = BbdowntMetadataReader.TryRead(directory);
             }
             var page = records?.Pages.FirstOrDefault(record =>
                 string.Equals(record.File, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));

@@ -54,7 +54,7 @@ public class SeriesBatchDownloadTests : IDisposable
     {
         var seriesDir = Path.Combine(_dir, "罗小黑战记");
         Directory.CreateDirectory(Path.Combine(seriesDir, "罗小黑战记1"));
-        File.WriteAllText(Path.Combine(seriesDir, "罗小黑战记1", BbdownMetadataReader.FileName),
+        File.WriteAllText(Path.Combine(seriesDir, "罗小黑战记1", BbdowntMetadataReader.FileName),
             """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"pages":[{"page":1}]}""");
 
         var found = SeriesBatchDownload.FindSeasonDirectory(seriesDir, 28198);

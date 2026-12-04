@@ -10,10 +10,10 @@ using BBDownT.Core.Entity;
 namespace BBDownT;
 
 /// <summary>
-/// 系列目录的 bbdown.json。
+/// 系列目录的 bbdownt.json。
 ///
 /// 与季目录那份完全分开: 这里写 kind="series"、系列身份和季清单, 只负责"这个系列下有哪些季、
-/// 各是什么状态、实际落在了哪个目录"; 季自己的来源/分P/媒体信息仍由季目录的 bbdown.json 记录。
+/// 各是什么状态、实际落在了哪个目录"; 季自己的来源/分P/媒体信息仍由季目录的 bbdownt.json 记录。
 /// 读-改-写按 seasonId 合并, 本次没涉及的季与未知键原样保留。
 /// </summary>
 internal static class SeriesMetadata
@@ -36,7 +36,7 @@ internal static class SeriesMetadata
         lock (WriteLock)
         {
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, BbdownMetadataReader.FileName);
+            var path = Path.Combine(dir, BbdowntMetadataReader.FileName);
             var root = ReadRoot(path);
 
             root["version"] = 2;
@@ -89,7 +89,7 @@ internal static class SeriesMetadata
     {
         lock (WriteLock)
         {
-            var path = Path.Combine(dir, BbdownMetadataReader.FileName);
+            var path = Path.Combine(dir, BbdowntMetadataReader.FileName);
             if (!File.Exists(path)) return;
 
             var root = ReadRoot(path);

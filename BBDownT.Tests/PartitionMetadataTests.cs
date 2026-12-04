@@ -30,12 +30,12 @@ public class PartitionMetadataTests : IDisposable
         int pageIndex = 1)
     {
         PartitionMetadata.Update(context, page, videoTitle,
-            [new Program.BbdownPageUpdate(pageIndex, page.title, page.cid, page.dur, page.res, file, null, null, null)],
-            new Program.BbdownMarkers("ALL", null, context), null);
+            [new Program.BbdowntPageUpdate(pageIndex, page.title, page.cid, page.dur, page.res, file, null, null, null)],
+            new Program.BbdowntMarkers("ALL", null, context), null);
     }
 
     private JsonObject ReadJson(PartitionContext context) =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(context.Directory, "bbdown.json")))!.AsObject();
+        JsonNode.Parse(File.ReadAllText(Path.Combine(context.Directory, "bbdownt.json")))!.AsObject();
 
     [Fact]
     public void Update_WritesPartitionHeaderAndSource()
@@ -94,7 +94,7 @@ public class PartitionMetadataTests : IDisposable
     {
         var dir = Path.Combine(root, "函数");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), """
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), """
             {
               "version": 2,
               "customTop": "keep",

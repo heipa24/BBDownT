@@ -684,10 +684,10 @@ partial class Program
         var plan = PageDownloadPlan.Create(
             vInfo, myOption, selectedPages, SinglePageDefaultSavePath, MultiPageDefaultSavePath);
 
-        // --json-only: 只更新 bbdown.json, 全程不进 playurl/下载链路, 会员过期也能迁移旧目录
+        // --json-only: 只更新 bbdownt.json, 全程不进 playurl/下载链路, 会员过期也能迁移旧目录
         if (myOption.JsonOnly)
         {
-            UpdateBbdownJsonOnly(myOption, vInfo, plan.Pages, plan.SavePathFormat, input, apiType);
+            UpdateBbdowntJsonOnly(myOption, vInfo, plan.Pages, plan.SavePathFormat, input, apiType);
             return;
         }
 
@@ -700,7 +700,7 @@ partial class Program
             return;
         }
 
-        var markers = BuildBbdownMarkers(myOption, downloadDanmaku, downloadDanmakuFormats);
+        var markers = BuildBbdowntMarkers(myOption, downloadDanmaku, downloadDanmakuFormats);
 
         var runner = new PageDownloadRunner(
             CheckAidFromFile, SaveAidToFile,
@@ -716,7 +716,7 @@ partial class Program
     }
 
     private static async Task<DownloadPageOutcome> DownloadPageAsync(Page p, MyOption myOption, VInfo vInfo, List<Page> selectedPagesInfo, Dictionary<string, byte> encodingPriority, Dictionary<string, int> dfnPriority,
-        string? firstEncoding, bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats, string input, string savePathFormat, string lang, string aidOri, string apiType, BbdownMarkers markers, DownloadTask? relatedTask = null)
+        string? firstEncoding, bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats, string input, string savePathFormat, string lang, string aidOri, string apiType, BbdowntMarkers markers, DownloadTask? relatedTask = null)
     {
         string desc = string.IsNullOrEmpty(p.desc) ? vInfo.Desc : p.desc;
         bool bangumi = vInfo.IsBangumi;
@@ -832,8 +832,8 @@ partial class Program
             }
 
             var savePath = "";
-            // bbdown.json 的分P级写值上下文: DASH 分支来自选中轨道, DURL 分支没有轨道信息
-            BbdownPageDetails? pageDetails = null;
+            // bbdownt.json 的分P级写值上下文: DASH 分支来自选中轨道, DURL 分支没有轨道信息
+            BbdowntPageDetails? pageDetails = null;
 
             var downloadConfig = new DownloadConfig()
             {
@@ -913,8 +913,8 @@ partial class Program
                     savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 LogDebug("Format After: " + savePath);
 
-                // 试看响应里的轨道是试看级别的, 不能当作当初下载的流写进 bbdown.json; view 级字段不受影响
-                pageDetails = BbdownPageDetails.From(p, selectedVideo, selectedAudio, includeStream: !parsedResult.IsPreviewOnly, myOption);
+                // 试看响应里的轨道是试看级别的, 不能当作当初下载的流写进 bbdownt.json; view 级字段不受影响
+                pageDetails = BbdowntPageDetails.From(p, selectedVideo, selectedAudio, includeStream: !parsedResult.IsPreviewOnly, myOption);
 
                 if (downloadDanmaku)
                 {
@@ -1002,11 +1002,11 @@ partial class Program
                         }
                     }
 
-                    // 跳过时也要写: --danmaku-only 的产物就是这些文件, bbdown.json 得认得它们,
+                    // 跳过时也要写: --danmaku-only 的产物就是这些文件, bbdownt.json 得认得它们,
                     // 否则这个目录以后连 ud --danmaku-only 都进不去(没有 danmakuFormats 也没有 pages[])
                     if (myOption.DanmakuOnly)
                     {
-                        WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails,
+                        WriteBbdowntMetadata(savePath, input, title, p, markers, pageDetails,
                             vInfo.SeasonId, vInfo.ShowSeasonType);
                         DeleteEmptyDownloadDirectory(p.aid);
                         return DownloadPageOutcome.ExclusiveArtifact;
@@ -1174,7 +1174,7 @@ partial class Program
                 if (ShouldSplitOutputDirectory(myOption))
                     savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 // DURL/分段流没有可选轨道, 只写 view 级字段; 试看响应同样不写流级信息
-                pageDetails = BbdownPageDetails.From(p, null, null, includeStream: !parsedResult.IsPreviewOnly, myOption);
+                pageDetails = BbdowntPageDetails.From(p, null, null, includeStream: !parsedResult.IsPreviewOnly, myOption);
                 if (IsUsableArtifact(savePath))
                 {
                     if (HandlePreviewExistingOutput(parsedResult, myOption, savePath) is { } previewOutcome)
@@ -1241,7 +1241,7 @@ partial class Program
             }
 
             if (!string.IsNullOrWhiteSpace(savePath)) {
-                WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails,
+                WriteBbdowntMetadata(savePath, input, title, p, markers, pageDetails,
                     vInfo.SeasonId, vInfo.ShowSeasonType);
                 relatedTask?.AddSavePath(savePath);
             }
@@ -1493,7 +1493,7 @@ partial class Program
     private static DownloadPageOutcome HandleExistingOutput(
         MyOption myOption, string savePath, string desc, string title, string author, string episodeId,
         string coverPath, string lang, List<Subtitle> subtitleInfo, List<ViewPoint>? points, long pubTime,
-        string input, Page p, BbdownPageDetails? pageDetails, BbdownMarkers markers, DownloadTask? relatedTask,
+        string input, Page p, BbdowntPageDetails? pageDetails, BbdowntMarkers markers, DownloadTask? relatedTask,
         long seasonId = 0, int showSeasonType = 0)
     {
         var outcome = DownloadPageOutcome.AlreadyExists;
@@ -1523,7 +1523,7 @@ partial class Program
         if (outcome.IsSuccessful())
         {
             relatedTask?.AddSavePath(savePath);
-            WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails, seasonId, showSeasonType);
+            WriteBbdowntMetadata(savePath, input, title, p, markers, pageDetails, seasonId, showSeasonType);
         }
         // coverPath 在未下载封面时为空串, 直接 Delete 会抛异常
         if (!string.IsNullOrEmpty(coverPath)) File.Delete(coverPath);

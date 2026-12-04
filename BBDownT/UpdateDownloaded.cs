@@ -11,13 +11,13 @@ using static BBDownT.Core.Logger;
 namespace BBDownT;
 
 /// <summary>
-/// update-downloaded（追更）：按各目录 bbdown.json 记载的来源链接重跑下载，
+/// update-downloaded（追更）：按各目录 bbdownt.json 记载的来源链接重跑下载，
 /// 由既有"输出文件已存在则跳过"的逻辑保证只补新集、只刷已下载条目的产物。
 /// </summary>
 internal static class UpdateDownloaded
 {
     /// <summary>
-    /// ExecDir 恒为"含 bbdown.json 的目录的父目录"：默认多P模板把成品写在 videoTitle 子目录下，
+    /// ExecDir 恒为"含 bbdownt.json 的目录的父目录"：默认多P模板把成品写在 videoTitle 子目录下，
     /// 只有在这个父目录里执行，已下完的集才会命中缓存被跳过，而不是另存一份。
     /// </summary>
     internal readonly record struct Targets(string ExecDir, IReadOnlyList<string> MetadataDirs);
@@ -38,7 +38,7 @@ internal static class UpdateDownloaded
         if (option.Interactive) return "update-downloaded 逐目录自动执行, 不支持 --interactive";
         if (option.DanmakuOnly && option.MetadataOnly) return "--danmaku-only 与 --metadata-only 不能同时使用";
         if (option.JsonOnly && (option.DanmakuOnly || option.MetadataOnly))
-            return "--json-only 只更新 bbdown.json, 不能与 --danmaku-only/--metadata-only 同时使用";
+            return "--json-only 只更新 bbdownt.json, 不能与 --danmaku-only/--metadata-only 同时使用";
         // 三个 sidecar 开关是同一个流程的三步, 两两列规则会长成 3×N 条, 收成一次计数
         var sidecarSteps = (option.MetadataExport ? 1 : 0)
             + (option.MetadataExportLocal ? 1 : 0)
@@ -48,7 +48,7 @@ internal static class UpdateDownloaded
         if (sidecarSteps > 0 && option.MetadataOnly)
             return "--metadata-only 与 --export-metadata/--export-metadata-local/--apply-metadata 不能同时使用: 后三者是它的分步替代";
         if (option.JsonOnly && sidecarSteps > 0)
-            return "--json-only 只更新 bbdown.json, 不能与三个 sidecar 开关同时使用";
+            return "--json-only 只更新 bbdownt.json, 不能与三个 sidecar 开关同时使用";
         if (option.MetadataApply && option.SkipMux)
             return "--apply-metadata 的作用就是重新封装写回, 不能与 --skip-mux 同时使用";
         if (option.ConcurrentMux is < 1 or > 16)
@@ -59,25 +59,25 @@ internal static class UpdateDownloaded
     /// <summary>
     /// 追更的独占产物刷新模式：只对已下载过的分P动手，不去取新集。
     /// --apply-metadata 与 --export-metadata-local 不在其中：它们在 RunAsync 里就按目录树分派掉了，
-    /// 既不读 bbdown.json 也不走下载链路，算进来只会让 IsEligibleDirectory 凭空多一道"没有记录就跳过"的门。
+    /// 既不读 bbdownt.json 也不走下载链路，算进来只会让 IsEligibleDirectory 凭空多一道"没有记录就跳过"的门。
     /// </summary>
     internal static bool IsArtifactOnlyUpdate(MyOption option) => option.DanmakuOnly || option.MetadataOnly || option.MetadataExport;
 
     /// <summary>
-    /// 传入的目录既可以是仓库根，也可以是番剧目录本身（其下有 bbdown.json），两种形态互斥。
+    /// 传入的目录既可以是仓库根，也可以是番剧目录本身（其下有 bbdownt.json），两种形态互斥。
     /// </summary>
     internal static Targets ResolveTargets(string dir)
     {
         var target = new DirectoryInfo(Path.GetFullPath(dir));
         if (!target.Exists) throw new DirectoryNotFoundException($"目录不存在: {target.FullName}");
 
-        if (File.Exists(Path.Combine(target.FullName, BbdownMetadataReader.FileName)))
+        if (File.Exists(Path.Combine(target.FullName, BbdowntMetadataReader.FileName)))
         {
             // 分区清单: 一个目录里多个视频平铺, 成品就在本目录, 按来源逐个追更
             if (IsPartitionDirectory(target.FullName))
                 return new Targets(target.FullName, new[] { target.FullName });
 
-            // 系列清单也叫 bbdown.json, 但记的是一个系列而不是一部番剧:
+            // 系列清单也叫 bbdownt.json, 但记的是一个系列而不是一部番剧:
             // 对它执行 ud 应当逐季追更, 因此按"仓库根"枚举其下的季目录。
             if (IsSeriesDirectory(target.FullName))
                 return new Targets(target.FullName, EnumerateSeasonDirs(target.FullName));
@@ -105,20 +105,20 @@ internal static class UpdateDownloaded
             .ToArray();
 
     internal static bool IsSeriesDirectory(string dir) =>
-        BbdownMetadataReader.TryRead(dir) is { } metadata
+        BbdowntMetadataReader.TryRead(dir) is { } metadata
         && string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsPartitionDirectory(string dir) =>
-        BbdownMetadataReader.TryRead(dir) is { } metadata
+        BbdowntMetadataReader.TryRead(dir) is { } metadata
         && string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// 目录入选条件。刷新/迁移模式的作用范围本来就是 bbdown.json 记过的内容, 单分P目录一样要处理;
+    /// 目录入选条件。刷新/迁移模式的作用范围本来就是 bbdownt.json 记过的内容, 单分P目录一样要处理;
     /// 只有补新集的常规追更需要"当初按全集下载"的证据(旧版文件没有 selectPage, 分P数大于1 就是全集证据)。
     /// </summary>
-    internal static bool IsEligibleDirectory(BbdownMetadata metadata, MyOption parent)
+    internal static bool IsEligibleDirectory(BbdowntMetadata metadata, MyOption parent)
     {
-        // json-only 按接口给出的分P重写 bbdown.json, 记录里有没有集数都无所谓
+        // json-only 按接口给出的分P重写 bbdownt.json, 记录里有没有集数都无所谓
         if (parent.JsonOnly) return true;
         // 独占刷新只处理记过的分P: 一条记录也没有就没有产物可刷。显式 -p ALL 也不能凭空造出刷新范围,
         // 空范围会退回 GetSelectedPages, 于是"只刷元数据"变成"下载整季"。
@@ -139,7 +139,7 @@ internal static class UpdateDownloaded
     /// <summary>
     /// 当初下过弹幕（新标记），或每个分P都记载了 xml/ass（旧版推断），就顺带刷新弹幕。
     /// </summary>
-    internal static bool ShouldRefreshDanmaku(BbdownMetadata metadata, bool explicitDanmaku) =>
+    internal static bool ShouldRefreshDanmaku(BbdowntMetadata metadata, bool explicitDanmaku) =>
         explicitDanmaku
         || !string.IsNullOrWhiteSpace(metadata.DanmakuFormats)
         || (metadata.Pages.Count > 0 && metadata.Pages.All(page => page.HasDanmakuArtifact));
@@ -148,23 +148,23 @@ internal static class UpdateDownloaded
     /// 本次是否会真的刷弹幕。--danmaku-only 无条件会刷(下载侧 downloadDanmaku = -dd || --danmaku-only),
     /// 否则看目录当初的弹幕记录。
     /// </summary>
-    internal static bool WillRefreshDanmaku(MyOption parent, BbdownMetadata metadata) =>
+    internal static bool WillRefreshDanmaku(MyOption parent, BbdowntMetadata metadata) =>
         parent.DanmakuOnly || ShouldRefreshDanmaku(metadata, parent.DownloadDanmaku);
 
-    internal static IReadOnlyList<BbdownMetadata> Scan(Targets targets, MyOption parent)
+    internal static IReadOnlyList<BbdowntMetadata> Scan(Targets targets, MyOption parent)
     {
-        var found = new List<BbdownMetadata>();
+        var found = new List<BbdowntMetadata>();
         foreach (var dir in targets.MetadataDirs)
         {
-            var metadata = BbdownMetadataReader.TryRead(dir);
+            var metadata = BbdowntMetadataReader.TryRead(dir);
             if (metadata is null)
             {
-                // 传仓库根时兄弟目录里混着 logs/、h264/ 这类非剧集目录, 没有 bbdown.json 属正常, 只记调试;
+                // 传仓库根时兄弟目录里混着 logs/、h264/ 这类非剧集目录, 没有 bbdownt.json 属正常, 只记调试;
                 // 但"有文件却读不出来源"必须说出来, 否则那个目录就像凭空蒸发一样(整目录一个产物都不产生)。
-                if (File.Exists(Path.Combine(dir, BbdownMetadataReader.FileName)))
-                    LogWarn($"跳过 {dir}: 有 bbdown.json 但读不出来源(既无 url 又无 sourceId, 或 JSON 损坏), 本次不处理");
+                if (File.Exists(Path.Combine(dir, BbdowntMetadataReader.FileName)))
+                    LogWarn($"跳过 {dir}: 有 bbdownt.json 但读不出来源(既无 url 又无 sourceId, 或 JSON 损坏), 本次不处理");
                 else
-                    LogDebug($"跳过 {dir}: 没有 {BbdownMetadataReader.FileName}");
+                    LogDebug($"跳过 {dir}: 没有 {BbdowntMetadataReader.FileName}");
                 continue;
             }
             if (string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
@@ -202,7 +202,7 @@ internal static class UpdateDownloaded
             if (!IsEligibleDirectory(metadata, parent))
             {
                 if (IsArtifactOnlyUpdate(parent))
-                    Log($"跳过 {dir}: bbdown.json 没有记载任何分P, 没有可刷新的产物");
+                    Log($"跳过 {dir}: bbdownt.json 没有记载任何分P, 没有可刷新的产物");
                 else
                     Log($"跳过 {dir}: 只有 {metadata.Pages.Count} 个分P 且未按全集下载"
                         + (parent.DownloadDanmaku
@@ -219,7 +219,7 @@ internal static class UpdateDownloaded
     /// 按目录记载的用法复原当初的命令行：记录里是全集就重放 -p ALL，记载过弹幕就重放 -dd，
     /// 用户显式给出的同名参数优先。
     /// </summary>
-    internal static MyOption BuildChild(MyOption parent, BbdownMetadata metadata, string execDir)
+    internal static MyOption BuildChild(MyOption parent, BbdowntMetadata metadata, string execDir)
     {
         var child = parent.ForBatchVideo(metadata.Url, execDir);
 
@@ -229,7 +229,7 @@ internal static class UpdateDownloaded
             child.SelectPage = "ALL";
             child.SelectPageSpecified = true;
             child.WorkDir = metadata.Dir;
-            child.BbdownJsonDir = metadata.Dir;
+            child.BbdowntJsonDir = metadata.Dir;
             if (metadata.GlobalIndex > 0 && metadata.LocalIndex > 0)
             {
                 child.FilePattern = UgcSeriesPlan.SinglePagePattern(metadata.GlobalIndex, metadata.LocalIndex);
@@ -263,13 +263,13 @@ internal static class UpdateDownloaded
         child.RefreshExistingDanmaku = true;
         if (IsArtifactOnlyUpdate(parent))
             child.UpdateRecordedPages = metadata.Pages.Select(page => page.Page).ToList();
-        // json-only 是迁移语义: 更新全部分P(含新集), 写回当初发现 bbdown.json 的目录
+        // json-only 是迁移语义: 更新全部分P(含新集), 写回当初发现 bbdownt.json 的目录
         if (parent.JsonOnly)
-            child.BbdownJsonDir = metadata.Dir;
+            child.BbdowntJsonDir = metadata.Dir;
         // 导出要按记录里的成品文件名定位已存在的成片: 当前 -F/-M 拼出的名字与当初不同也能找到
         if (parent.MetadataExport)
         {
-            child.BbdownJsonDir = metadata.Dir;
+            child.BbdowntJsonDir = metadata.Dir;
             var files = new Dictionary<int, string>();
             foreach (var page in metadata.Pages)
             {
@@ -301,7 +301,7 @@ internal static class UpdateDownloaded
         // 必须在任何一次 chdir 之前定住扫描根: 每个子任务都会把 CurrentDirectory 切到 ExecDir
         var scanDir = ResolveScanDir(parent, dir);
 
-        // --apply-metadata 与 --export-metadata-local 按目录扫描整棵目录树: 不读 bbdown.json、不走网络、
+        // --apply-metadata 与 --export-metadata-local 按目录扫描整棵目录树: 不读 bbdownt.json、不走网络、
         // 不进混流以外的下载链路, 因此不参与 ResolveTargets/Scan/BuildChild, 也不等待 --delay-per-video
         // (没有接口要限速)。
         if (parent.MetadataApply)
@@ -324,10 +324,10 @@ internal static class UpdateDownloaded
         if (found.Count == 0)
         {
             Log(parent.JsonOnly
-                ? "未找到可迁移的目录: 目录下存在 bbdown.json 就会被处理, 迁移不受\"当初按全集下载\"的限制。"
+                ? "未找到可迁移的目录: 目录下存在 bbdownt.json 就会被处理, 迁移不受\"当初按全集下载\"的限制。"
                 : IsArtifactOnlyUpdate(parent)
-                    ? "未找到可刷新的目录: 需要存在 bbdown.json 且其中记载了至少一个分P。"
-                    : "未找到可追更的目录: 需要存在 bbdown.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 或 -dd 可放宽筛选。");
+                    ? "未找到可刷新的目录: 需要存在 bbdownt.json 且其中记载了至少一个分P。"
+                    : "未找到可追更的目录: 需要存在 bbdownt.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 或 -dd 可放宽筛选。");
             return;
         }
 
@@ -345,7 +345,7 @@ internal static class UpdateDownloaded
 
                 var metadata = found[index];
                 var scope = parent.JsonOnly
-                    ? "仅更新 bbdown.json"
+                    ? "仅更新 bbdownt.json"
                     : IsArtifactOnlyUpdate(parent)
                         ? $"已记载分P {string.Join(',', metadata.Pages.Select(p => p.Page))}"
                         : "全集";

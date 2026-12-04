@@ -40,11 +40,11 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> SkipCover = new(["--skip-cover"], "跳过封面下载");
     private static readonly Option<bool> MetadataOnly = new(["--metadata-only"], "输出文件已存在时仅更新其元数据(标题/描述/封面/章节/字幕)，不重新下载或重编码音视频流；会保留原文件已有的音频语言/字幕标题等标签，接口只返回试看片段时先校验原文件为完整正片再刷新(需要 ffprobe)");
     private static readonly Option<bool> MetadataExport = new(["--export-metadata", "-em"], "【ud 或单视频】已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)");
-    private static readonly Option<bool> MetadataExportLocal = new(["--export-metadata-local", "-eml"], "【仅 ud】与 --export-metadata 产出同样的外挂元数据, 但一个字都不从接口取: 标题/简介/UP 主/发布时间取视频容器里已有的标签, 章节取文件里已有的, 封面与内嵌字幕用 ffmpeg 从流里抽成文件; 不登录、不联网、不读 bbdown.json, 任何来源的视频都能处理, 容器里没有的字段退回用文件名(需要 ffprobe 与 ffmpeg; 只处理 mp4 家族容器 .mp4/.m4a/.m4v, 因为只有它们能被 --apply-metadata 原样写回, 其余扩展名只告警跳过; 位图字幕(pgs/dvd/dvb)转 srt 需要 OCR, 有一条就整批字幕都不导, 写回时原字幕流会被逐字保留; 只与 update-downloaded 配合使用)");
+    private static readonly Option<bool> MetadataExportLocal = new(["--export-metadata-local", "-eml"], "【仅 ud】与 --export-metadata 产出同样的外挂元数据, 但一个字都不从接口取: 标题/简介/UP 主/发布时间取视频容器里已有的标签, 章节取文件里已有的, 封面与内嵌字幕用 ffmpeg 从流里抽成文件; 不登录、不联网、不读 bbdownt.json, 任何来源的视频都能处理, 容器里没有的字段退回用文件名(需要 ffprobe 与 ffmpeg; 只处理 mp4 家族容器 .mp4/.m4a/.m4v, 因为只有它们能被 --apply-metadata 原样写回, 其余扩展名只告警跳过; 位图字幕(pgs/dvd/dvb)转 srt 需要 OCR, 有一条就整批字幕都不导, 写回时原字幕流会被逐字保留; 只与 update-downloaded 配合使用)");
     private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "【仅 ud】不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用");
     private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "【仅 ud】同时运行的 ffmpeg 数量, 默认4, 取值1-16: --apply-metadata 写回与 --export-metadata-local 抽封面/字幕时都按它并发; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
     private static readonly Option<string> ScratchDir = new(["--scratch-dir", "-sd"], "【ud 或 --metadata-only】元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)");
-    private static readonly Option<bool> JsonOnly = new(["--json-only"], "【ud 或单视频】仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
+    private static readonly Option<bool> JsonOnly = new(["--json-only"], "【ud 或单视频】仅更新 bbdownt.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
     private static readonly Option<bool> ForceHttp = new(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS(默认开启)");
     private static readonly Option<bool> DownloadDanmaku = new(["--download-danmaku", "-dd"], "下载弹幕");
     private static readonly Option<string> DownloadDanmakuFormats = new(["--download-danmaku-formats", "-ddf"], $"指定需下载的弹幕格式, 用逗号分隔, 可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, 默认: \"{string.Join(',', BBDownTDanmakuFormatInfo.AllFormatNames)}\"");
@@ -386,7 +386,7 @@ internal static class CommandLineInvoker
     }
 
     private static readonly Argument<string> UpdateDownloadedDir =
-        new("dir", "要追更的目录: 仓库根(扫描其直接子目录)或番剧目录本身(其下有 bbdown.json), 默认为当前目录")
+        new("dir", "要追更的目录: 仓库根(扫描其直接子目录)或番剧目录本身(其下有 bbdownt.json), 默认为当前目录")
         { Arity = ArgumentArity.ZeroOrOne };
 
     internal sealed record UpdateDownloadedRequest(MyOption Option, string Directory);
@@ -399,9 +399,9 @@ internal static class CommandLineInvoker
     {
         var command = new Command(
             "update-downloaded",
-            "按各目录 bbdown.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdown.json 不下载; "
+            "按各目录 bbdownt.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdownt.json 不下载; "
             + "--export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; "
-            + "--export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdown.json")
+            + "--export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdownt.json")
         {
             UpdateDownloadedDir
         };

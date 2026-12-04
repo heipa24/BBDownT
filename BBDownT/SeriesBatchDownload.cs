@@ -74,7 +74,7 @@ internal static class SeriesBatchDownload
 
         if (seriesDir is null)
         {
-            LogWarn("模板里没有 <seriesTitle> 目录层, 工作目录下也没有本系列目录, 本次不写系列级 bbdown.json; " +
+            LogWarn("模板里没有 <seriesTitle> 目录层, 工作目录下也没有本系列目录, 本次不写系列级 bbdownt.json; " +
                     "要三层结构请显式指定 -M \"<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>\"");
         }
         else
@@ -99,7 +99,7 @@ internal static class SeriesBatchDownload
             }
             catch (Exception ex)
             {
-                LogWarn($"写系列 bbdown.json 失败: {ex.Message}; 不影响媒体下载");
+                LogWarn($"写系列 bbdownt.json 失败: {ex.Message}; 不影响媒体下载");
             }
         }
 
@@ -199,7 +199,7 @@ internal static class SeriesBatchDownload
         }
         catch (Exception ex)
         {
-            LogWarn($"写系列 bbdown.json 失败: {ex.Message}; 不影响媒体下载");
+            LogWarn($"写系列 bbdownt.json 失败: {ex.Message}; 不影响媒体下载");
         }
 
         var failed = 0;
@@ -272,7 +272,7 @@ internal static class SeriesBatchDownload
         child.SelectPageSpecified = true;
         child.SelectSeries = null;
         child.SelectSeriesSpecified = false;
-        child.BbdownJsonDir = sectionDir;
+        child.BbdowntJsonDir = sectionDir;
         child.Partition = new PartitionContext(sectionDir, section.Section.SectionId, section.Section.Title,
             info.UgcSeasonId, seriesTitle, parent.Url, video.GlobalIndex, video.LocalIndex);
         return child;
@@ -334,7 +334,7 @@ internal static class SeriesBatchDownload
         }
         catch (Exception ex)
         {
-            LogWarn($"更新系列 bbdown.json 失败: {ex.Message}");
+            LogWarn($"更新系列 bbdownt.json 失败: {ex.Message}");
         }
     }
 
@@ -347,7 +347,7 @@ internal static class SeriesBatchDownload
         {
             foreach (var dir in Directory.EnumerateDirectories(seriesDir))
             {
-                var metadata = BbdownMetadataReader.TryRead(dir);
+                var metadata = BbdowntMetadataReader.TryRead(dir);
                 if (metadata is not null && metadata.SeasonId == seasonId)
                     return Path.GetFileName(dir);
             }

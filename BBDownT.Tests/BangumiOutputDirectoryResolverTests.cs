@@ -104,11 +104,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     }
 
     [Fact]
-    public void ReadsTheTypeFromBbdownMetadataBeforeLookingAtFiles()
+    public void ReadsTheTypeFromBbdowntMetadataBeforeLookingAtFiles()
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
         // 两个文件会被文件特征判成"非电影", 元数据必须优先
         var probe = new FakeProbe();
         AddRealFiles(files, probe, subject, "a.mp4", "b.mp4");
@@ -126,7 +126,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ep123456"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ep123456"}""");
 
         var probe = new FakeProbe();
         AddRealFiles(files, probe, subject, "only.mp4");
@@ -240,7 +240,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/video/BV1xx411c7mD"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/video/BV1xx411c7mD"}""");
 
         var probe = new FakeProbe();
         AddRealFiles(files, probe, subject, "only.mp4");
@@ -258,7 +258,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         var deps = Deps(probe, _ => new PgcWork(4, 28198));
@@ -275,7 +275,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss1733"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss1733"}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         var deps = Deps(probe, _ => new PgcWork(4, 1733));
@@ -306,7 +306,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         var deps = Deps(probe, _ => new PgcWork(4, 28198));
@@ -323,15 +323,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"showSeasonType":4}""");
         var ordinal = files.CreateDirectory(Title + "(1)");
-        files.Write(Path.Combine(Title + "(1)", "bbdown.json"),
+        files.Write(Path.Combine(Title + "(1)", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss1733","seasonId":1733,"showSeasonType":4}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(ordinal);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
@@ -344,15 +344,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"showSeasonType":4}""");
         var first = files.CreateDirectory(Title + "(1)");
-        files.Write(Path.Combine(Title + "(1)", "bbdown.json"),
+        files.Write(Path.Combine(Title + "(1)", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss9999","seasonId":9999,"showSeasonType":4}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(first);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
@@ -367,7 +367,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         var subject = files.CreateDirectory(Title);
         files.Write(Path.Combine(Title, "movie.mp4"), "x");
         var numbered = files.CreateDirectory(Title + "1");
-        files.Write(Path.Combine(Title + "1", "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss9999"}""");
+        files.Write(Path.Combine(Title + "1", "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss9999"}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(numbered);
@@ -386,11 +386,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(2, 46289), Title, deps);
@@ -404,11 +404,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
         var savePath = Path.Combine(subject, "[P1]罗小黑战记.mp4");
 
         var result = BangumiOutputDirectoryResolver.Apply(savePath, Bangumi(2, 46258), Title, deps);
@@ -436,15 +436,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss1733","seasonId":1733,"showSeasonType":4}""");
         var numbered = files.CreateDirectory(Title + "1");
-        files.Write(Path.Combine(Title + "1", "bbdown.json"),
+        files.Write(Path.Combine(Title + "1", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(numbered);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(2, 46289), Title, deps);
@@ -458,15 +458,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss1733","seasonId":1733,"showSeasonType":4}""");
         var numbered = files.CreateDirectory(Title + "1");
-        files.Write(Path.Combine(Title + "1", "bbdown.json"),
+        files.Write(Path.Combine(Title + "1", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(numbered);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(2, 46258), Title, deps);
@@ -480,15 +480,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         // 同名电影先按 原名 / 原名1 分开后, 再来同名非电影: 原名下这部退到 原名(1)
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var numbered = files.CreateDirectory(Title + "1");
-        files.Write(Path.Combine(Title + "1", "bbdown.json"),
+        files.Write(Path.Combine(Title + "1", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46289","seasonId":46289,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(numbered);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
         var savePath = Path.Combine(subject, "[P1]罗小黑战记.mp4");
 
         var result = BangumiOutputDirectoryResolver.Apply(savePath, Bangumi(4, 1733), Title, deps);
@@ -502,11 +502,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var predicted = BangumiOutputDirectoryResolver.Reposition(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(2, 46289), Title, deps);
@@ -521,15 +521,15 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46258","seasonId":46258,"showSeasonType":2}""");
         var numbered = files.CreateDirectory(Title + "1");
-        files.Write(Path.Combine(Title + "1", "bbdown.json"),
+        files.Write(Path.Combine(Title + "1", "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss46289","seasonId":46289,"showSeasonType":2}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
         probe.Dirs.Add(numbered);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
         var savePath = Path.Combine(subject, "[P1]罗小黑战记.mp4");
 
         var predicted = BangumiOutputDirectoryResolver.Reposition(savePath, Bangumi(4, 1733), Title, deps);
@@ -544,11 +544,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"showSeasonType":4}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
-        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdownt.json 已带季节身份, 不该再查接口"));
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
@@ -561,7 +561,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"),
+        files.Write(Path.Combine(Title, "bbdownt.json"),
             """{"url":"https://www.bilibili.com/bangumi/play/ss28198","showSeasonType":4}""");
         var probe = new FakeProbe();
         probe.Dirs.Add(subject);
@@ -579,7 +579,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     {
         using var files = new MediaTestDirectory();
         var subject = files.CreateDirectory(Title);
-        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        files.Write(Path.Combine(Title, "bbdownt.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
         var alternate = subject + "1";
         try
         {
@@ -590,7 +590,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
 
             Assert.False(Directory.Exists(subject));
             Assert.True(Directory.Exists(alternate));
-            Assert.True(File.Exists(Path.Combine(alternate, "bbdown.json")));
+            Assert.True(File.Exists(Path.Combine(alternate, "bbdownt.json")));
             Assert.Equal(Path.Combine(subject, "[P1]罗小黑战记.mp4"), result);
         }
         finally

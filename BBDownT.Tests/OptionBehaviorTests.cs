@@ -282,59 +282,59 @@ public class OptionBehaviorTests
     }
 
     [Fact]
-    public void WriteBbdownMetadata_RecordsSelectPageAndDanmakuFormats() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_RecordsSelectPageAndDanmakuFormats() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
         File.WriteAllText(Path.ChangeExtension(savePath, ".xml"), "<i/>");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers("ALL", "xml,ass"), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers("ALL", "xml,ass"), null);
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal("ALL", (string?)root["selectPage"]);
         Assert.Equal("xml,ass", (string?)root["danmakuFormats"]);
     });
 
     [Fact]
-    public void WriteBbdownMetadata_RunWithoutThoseOptions_KeepsPreviouslyRecordedMarkers() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_RunWithoutThoseOptions_KeepsPreviouslyRecordedMarkers() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers("ALL", "xml,ass"), null);
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers(null, null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers("ALL", "xml,ass"), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers(null, null), null);
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal("ALL", (string?)root["selectPage"]);
         Assert.Equal("xml,ass", (string?)root["danmakuFormats"]);
     });
 
     [Fact]
-    public void WriteBbdownMetadata_DefaultOptions_WriteNeitherMarker() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_DefaultOptions_WriteNeitherMarker() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers(null, null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers(null, null), null);
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.False(root.ContainsKey("selectPage"));
         Assert.False(root.ContainsKey("danmakuFormats"));
     });
 
     [Fact]
-    public void BuildBbdownMarkers_WithoutExplicitOptions_RecordsNothing()
+    public void BuildBbdowntMarkers_WithoutExplicitOptions_RecordsNothing()
     {
-        var markers = Program.BuildBbdownMarkers(new MyOption(), false, BBDownTDanmakuFormatInfo.DefaultFormats);
+        var markers = Program.BuildBbdowntMarkers(new MyOption(), false, BBDownTDanmakuFormatInfo.DefaultFormats);
 
         Assert.Null(markers.SelectPage);
         Assert.Null(markers.DanmakuFormats);
     }
 
     [Fact]
-    public void BuildBbdownMarkers_RecordsRawSelectPageAndEffectiveFormats()
+    public void BuildBbdowntMarkers_RecordsRawSelectPageAndEffectiveFormats()
     {
-        var markers = Program.BuildBbdownMarkers(
+        var markers = Program.BuildBbdowntMarkers(
             new MyOption { SelectPage = "3-5,LATEST", SelectPageSpecified = true },
             downloadDanmaku: true,
             formats: [BBDownTDanmakuFormat.Ass]);
@@ -344,10 +344,10 @@ public class OptionBehaviorTests
     }
 
     [Fact]
-    public void BuildBbdownMarkers_DanmakuRun_RecordsDefaultFormats()
+    public void BuildBbdowntMarkers_DanmakuRun_RecordsDefaultFormats()
     {
         // --danmaku-only 也会让 SetUpWork 把 downloadDanmaku 置真, 同样算"下过弹幕"
-        var markers = Program.BuildBbdownMarkers(new MyOption { DanmakuOnly = true }, true, BBDownTDanmakuFormatInfo.DefaultFormats);
+        var markers = Program.BuildBbdowntMarkers(new MyOption { DanmakuOnly = true }, true, BBDownTDanmakuFormatInfo.DefaultFormats);
 
         Assert.Equal("xml,ass,proto", markers.DanmakuFormats);
     }
@@ -365,27 +365,27 @@ public class OptionBehaviorTests
         Assert.Equal(expected, Program.ShouldRecordSelectPage(recorded, incoming));
 
     [Fact]
-    public void WriteBbdownMetadata_NarrowerSelectPage_DoesNotDowngradeTheAllMarker() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_NarrowerSelectPage_DoesNotDowngradeTheAllMarker() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P03]x.mp4");
         File.WriteAllText(savePath, "x");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(3), new Program.BbdownMarkers("ALL", null), null);
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(3), new Program.BbdownMarkers("3", null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(3), new Program.BbdowntMarkers("ALL", null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(3), new Program.BbdowntMarkers("3", null), null);
 
-        Assert.Equal("ALL", (string?)ReadBbdownJson(dir)["selectPage"]);
+        Assert.Equal("ALL", (string?)ReadBbdowntJson(dir)["selectPage"]);
     });
 
     [Fact]
-    public void WriteBbdownMetadata_V2_FreshWrite_IncludesVersionMediaDownloadAndPageDetails() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_V2_FreshWrite_IncludesVersionMediaDownloadAndPageDetails() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
         var page = PageOf(1);
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", page, new Program.BbdownMarkers(null, null), DetailsFor(page));
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", page, new Program.BbdowntMarkers(null, null), DetailsFor(page));
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal(2, (int?)root["version"]);
         var media = Assert.IsType<JsonObject>(root["media"]);
         Assert.Equal("12", (string?)media["aid"]);
@@ -409,11 +409,11 @@ public class OptionBehaviorTests
     });
 
     [Fact]
-    public void WriteBbdownMetadata_Merge_PreservesUnknownAndAbsentKeys() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_Merge_PreservesUnknownAndAbsentKeys() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), """
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), """
             {
               "version": 2,
               "customTop": "keep-me",
@@ -423,9 +423,9 @@ public class OptionBehaviorTests
             """);
 
         // details 为 null(等价于无 media/download 快照与无流信息): 旧值应全部保留, 只补 view 级分P数据
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers(null, null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers(null, null), null);
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal("keep-me", (string?)root["customTop"]);
         var media = Assert.IsType<JsonObject>(root["media"]);
         Assert.Equal("old", (string?)media["aid"]);
@@ -439,18 +439,18 @@ public class OptionBehaviorTests
     });
 
     [Fact]
-    public void WriteBbdownMetadata_DownloadOptions_DefaultsOmitted_AndLatestValueWins() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_DownloadOptions_DefaultsOmitted_AndLatestValueWins() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
         var page = PageOf(1);
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", page, default, DetailsFor(page));
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", page, default,
-            Program.BbdownPageDetails.From(page, null, null, includeStream: false,
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", page, default, DetailsFor(page));
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", page, default,
+            Program.BbdowntPageDetails.From(page, null, null, includeStream: false,
                 new MyOption { FilePattern = "changed", AudioLanguage = "en-US" }));
 
-        var download = Assert.IsType<JsonObject>(ReadBbdownJson(dir)["download"]);
+        var download = Assert.IsType<JsonObject>(ReadBbdowntJson(dir)["download"]);
         Assert.Equal("changed", (string?)download["filePattern"]);
         Assert.Equal("en-US", (string?)download["audioLanguage"]);
         Assert.Equal("hevc,avc", (string?)download["encodingPriority"]); // 第二次没给, 保留旧值
@@ -458,37 +458,37 @@ public class OptionBehaviorTests
     });
 
     [Fact]
-    public void WriteBbdownMetadata_LegacyV1File_IsUpgradedToVersion2() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_LegacyV1File_IsUpgradedToVersion2() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), """{ "sourceId": "ss1", "pages": [ { "page": 1, "file": "old.mp4" } ] }""");
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), """{ "sourceId": "ss1", "pages": [ { "page": 1, "file": "old.mp4" } ] }""");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdownMarkers(null, null), null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), new Program.BbdowntMarkers(null, null), null);
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal(2, (int?)root["version"]);
         // 本次运行带着新成品文件, file 覆盖为当前名; 结构升级到 v2
         Assert.Equal("[P01]x.mp4", (string?)Assert.IsType<JsonObject>(Assert.Single((JsonArray)root["pages"]!))["file"]);
     });
 
     [Fact]
-    public void WriteBbdownMetadata_KeepsExtraExtensionSlot() => InFreshDirectory(dir =>
+    public void WriteBbdowntMetadata_KeepsExtraExtensionSlot() => InFreshDirectory(dir =>
     {
         var savePath = Path.Combine(dir, "[P01]x.mp4");
         File.WriteAllText(savePath, "x");
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), """{ "sourceId": "ss1", "extra": { "note": "mine" }, "pages": [] }""");
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), """{ "sourceId": "ss1", "extra": { "note": "mine" }, "pages": [] }""");
 
-        Program.WriteBbdownMetadata(savePath, "ss1", "标题", PageOf(1), default, null);
+        Program.WriteBbdowntMetadata(savePath, "ss1", "标题", PageOf(1), default, null);
 
-        var extra = Assert.IsType<JsonObject>(ReadBbdownJson(dir)["extra"]);
+        var extra = Assert.IsType<JsonObject>(ReadBbdowntJson(dir)["extra"]);
         Assert.Equal("mine", (string?)extra["note"]);
     });
 
     [Fact]
-    public void BbdownPageDetails_WithoutStream_SkipsStreamInfo_ButKeepsViewLevelData()
+    public void BbdowntPageDetails_WithoutStream_SkipsStreamInfo_ButKeepsViewLevelData()
     {
-        var details = Program.BbdownPageDetails.From(PageOf(2), null, null, includeStream: false, new MyOption());
+        var details = Program.BbdowntPageDetails.From(PageOf(2), null, null, includeStream: false, new MyOption());
 
         Assert.Equal("12", details.Media!.Aid);
         Assert.Equal("ep1", details.Media.Epid);
@@ -498,7 +498,7 @@ public class OptionBehaviorTests
     }
 
     [Fact]
-    public void BbdownPageDetails_WithStream_RecordsSelectedTracks()
+    public void BbdowntPageDetails_WithStream_RecordsSelectedTracks()
     {
         var details = DetailsFor(PageOf(1));
 
@@ -509,11 +509,11 @@ public class OptionBehaviorTests
     }
 
     [Fact]
-    public void UpdateBbdownJsonOnly_MigratesLegacyFile_KeepingArtifacts_AndAddsNewPages() => InFreshDirectory(dir =>
+    public void UpdateBbdowntJsonOnly_MigratesLegacyFile_KeepingArtifacts_AndAddsNewPages() => InFreshDirectory(dir =>
     {
         File.WriteAllText(Path.Combine(dir, "[P01]旧.mp4"), "x");
         File.WriteAllText(Path.Combine(dir, "[P01]旧.xml"), "<i/>");
-        File.WriteAllText(Path.Combine(dir, "bbdown.json"), """
+        File.WriteAllText(Path.Combine(dir, "bbdownt.json"), """
             {
               "sourceId": "ss1",
               "url": "https://www.bilibili.com/bangumi/play/ss1",
@@ -524,10 +524,10 @@ public class OptionBehaviorTests
             """);
         var vInfo = CreateVInfo();
 
-        Program.UpdateBbdownJsonOnly(new MyOption { BbdownJsonDir = dir, FilePattern = "F", MultiFilePattern = "M" },
+        Program.UpdateBbdowntJsonOnly(new MyOption { BbdowntJsonDir = dir, FilePattern = "F", MultiFilePattern = "M" },
             vInfo, vInfo.PagesInfo, "unused", "ss1", "WEB");
 
-        var root = ReadBbdownJson(dir);
+        var root = ReadBbdowntJson(dir);
         Assert.Equal(2, (int?)root["version"]);
         Assert.Equal("ALL", (string?)root["selectPage"]); // 迁移不改写用法标记
         Assert.Equal("xml,ass", (string?)root["danmakuFormats"]);
@@ -549,14 +549,14 @@ public class OptionBehaviorTests
     });
 
     [Fact]
-    public void UpdateBbdownJsonOnly_OnlyShowInfo_IsADryRun() => InFreshDirectory(dir =>
+    public void UpdateBbdowntJsonOnly_OnlyShowInfo_IsADryRun() => InFreshDirectory(dir =>
     {
         var vInfo = CreateVInfo();
 
-        Program.UpdateBbdownJsonOnly(new MyOption { BbdownJsonDir = dir, OnlyShowInfo = true },
+        Program.UpdateBbdowntJsonOnly(new MyOption { BbdowntJsonDir = dir, OnlyShowInfo = true },
             vInfo, vInfo.PagesInfo, "", "ss1", "WEB");
 
-        Assert.False(File.Exists(Path.Combine(dir, "bbdown.json")));
+        Assert.False(File.Exists(Path.Combine(dir, "bbdownt.json")));
     });
 
     [Fact]
@@ -591,8 +591,8 @@ public class OptionBehaviorTests
         ]
     };
 
-    private static Program.BbdownPageDetails DetailsFor(Page page, bool includeStream = true) =>
-        Program.BbdownPageDetails.From(page,
+    private static Program.BbdowntPageDetails DetailsFor(Page page, bool includeStream = true) =>
+        Program.BbdowntPageDetails.From(page,
             includeStream ? new Video { id = "80", dfn = "1080P 高清", baseUrl = "v", codecs = "avc", fps = "30", bandwith = 1, dur = 60 } : null,
             includeStream ? new Audio { id = "30280", dfn = "192K", baseUrl = "a", codecs = "mp4a", bandwith = 1, dur = 60 } : null,
             includeStream,
@@ -605,6 +605,6 @@ public class OptionBehaviorTests
         try { body(dir); } finally { Directory.Delete(dir, true); }
     }
 
-    private static JsonObject ReadBbdownJson(string dir) =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "bbdown.json")))!.AsObject();
+    private static JsonObject ReadBbdowntJson(string dir) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "bbdownt.json")))!.AsObject();
 }
