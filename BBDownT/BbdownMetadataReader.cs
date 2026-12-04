@@ -12,13 +12,16 @@ internal sealed record BbdownPage(int Page, string? File, bool HasDanmakuArtifac
 
 /// <summary>
 /// 一个输出目录的 bbdown.json 快照。
+/// SeasonId/ShowSeasonType 是后续版本才写入的: 旧文件没有这两个键时都是 0, 调用方应回退到反查接口。
 /// </summary>
 internal sealed record BbdownMetadata(
     string Dir,
     string Url,
     string? SelectPage,
     string? DanmakuFormats,
-    IReadOnlyList<BbdownPage> Pages);
+    IReadOnlyList<BbdownPage> Pages,
+    long SeasonId = 0,
+    int ShowSeasonType = 0);
 
 /// <summary>
 /// 读取 bbdown.json。与写出端(Program.WriteBbdownMetadata)一样走 JsonNode DOM, 不引入序列化上下文。
@@ -57,7 +60,8 @@ internal static class BbdownMetadataReader
                 }
             }
 
-            return new BbdownMetadata(dir, url, ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages);
+            return new BbdownMetadata(dir, url, ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
+                ReadLong(root, "seasonId"), ReadInt(root, "showSeasonType"));
         }
         catch (Exception)
         {
@@ -69,4 +73,10 @@ internal static class BbdownMetadataReader
         obj[key] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
             ? text
             : null;
+
+    private static long ReadLong(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
+
+    private static int ReadInt(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
 }

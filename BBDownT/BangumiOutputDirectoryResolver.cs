@@ -260,12 +260,17 @@ internal static class BangumiOutputDirectoryResolver
     }
 
     /// <summary>
-    /// 优先读目录里的 bbdown.json, 用 url 里的 ss/ep 号反查 PGC 接口的类型与 season_id。
+    /// 优先读目录里的 bbdown.json。新版本写入了 seasonId + showSeasonType 时完全离线判定;
+    /// 旧文件没有这两个键, 才用 url 里的 ss/ep 号反查 PGC 接口。
     /// </summary>
     private static DirInfo DetectFromMetadata(string dir, ResolverDependencies dependencies)
     {
         var metadata = BbdownMetadataReader.TryRead(dir);
         if (metadata is null) return DirInfo.Unknown;
+
+        // 两个值都在: 不再查接口, 冲突判定一次网络请求都不需要
+        if (metadata.SeasonId > 0 && metadata.ShowSeasonType != 0)
+            return new DirInfo(KindFromSeasonType(metadata.ShowSeasonType), metadata.SeasonId);
 
         var match = BangumiPathId.Match(metadata.Url);
         if (!match.Success) return DirInfo.Unknown;

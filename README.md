@@ -329,6 +329,8 @@ BBDownT --migrate
 
 同一标题下有两部不同的非电影作品（不同季、不同语言版）时，后来者的内容写进 `<videoTitle>_<season_id>`，目录里会多一个只读隐藏的 `desktop.ini`：资源管理器里仍显示 `<videoTitle>`，鼠标悬停能看到真实目录名、来源链接和改回原名的说明。判不出作品身份（目录里没有 `bbdown.json`、链接不是 PGC、接口反查失败）时不动目录，仍按原名写，避免把同一部作品拆成两个目录；`<videoTitle>_<season_id>` 已存在则直接复用。
 
+`bbdown.json` 会记录 `seasonId` 与 `showSeasonType`：之后的同名冲突判定直接读这两个键，不再请求接口；旧文件没有这两个键时仍按链接反查一次，写入时取不到值就保留旧记录，不会把已有身份洗掉。
+
 </details>
 
 <details>

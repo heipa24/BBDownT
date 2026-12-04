@@ -98,7 +98,8 @@ internal partial class Program
     /// 到输出文件所在目录, 供后续更新脚本定位来源。
     /// 尽力而为: 任何异常静默吞掉, 绝不影响下载主流程。
     /// </summary>
-    internal static void WriteBbdownMetadata(string savePath, string sourceId, string title, Page p, BbdownMarkers markers, BbdownPageDetails? details)
+    internal static void WriteBbdownMetadata(string savePath, string sourceId, string title, Page p, BbdownMarkers markers, BbdownPageDetails? details,
+        long seasonId = 0, int showSeasonType = 0)
     {
         try
         {
@@ -116,7 +117,7 @@ internal partial class Program
                 File.Exists(xmlPath) ? baseName + ".xml" : null,
                 File.Exists(assPath) ? baseName + ".ass" : null,
                 File.Exists(protoPath) ? baseName + ".proto" : null);
-            UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update]);
+            UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update], seasonId, showSeasonType);
             // 分流目录({原名}_{season_id})补显示名; 普通目录在这里零副作用
             BangumiDisplayNameFile.Ensure(dir, title, sourceId);
         }
@@ -132,7 +133,8 @@ internal partial class Program
     /// 双方都不认识的键(顶层与分P条目两级)原样保留, 保证外部脚本写入的扩展数据不被洗掉。
     /// </summary>
     internal static void UpdateBbdownMetadata(string dir, string? sourceId, string? title,
-        BbdownMarkers markers, BbdownPageDetails? details, IReadOnlyList<BbdownPageUpdate> pageUpdates)
+        BbdownMarkers markers, BbdownPageDetails? details, IReadOnlyList<BbdownPageUpdate> pageUpdates,
+        long seasonId = 0, int showSeasonType = 0)
     {
         lock (BbdownMetadataLock)
         {
@@ -159,6 +161,9 @@ internal partial class Program
                 else if (sid.StartsWith("av", StringComparison.OrdinalIgnoreCase)) root["url"] = $"https://www.bilibili.com/video/{sid}";
             }
             if (!string.IsNullOrWhiteSpace(title)) root["title"] = title;
+            // 同名作品分流要用季节身份: 只写本次真正拿到的值, 取不到时保留旧记录, 旧版本读到缺键也照旧反查
+            if (seasonId > 0) root["seasonId"] = seasonId;
+            if (showSeasonType > 0) root["showSeasonType"] = showSeasonType;
             root["updatedAt"] = DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz");
             // 只在本次确实用了 -p / -dd 时记录, 缺省保留旧值: 一次不带 -dd 的重跑不该把弹幕标记洗掉
             if (!string.IsNullOrWhiteSpace(markers.DanmakuFormats)) root["danmakuFormats"] = markers.DanmakuFormats;
@@ -285,7 +290,8 @@ internal partial class Program
             var details = BbdownPageDetails.From(first, null, null, includeStream: false, myOption);
             var updates = pages.Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null)).ToList();
             // 迁移不改写用法标记: selectPage/danmakuFormats 保留目录里的历史值
-            UpdateBbdownMetadata(dir, input, ResolvePageTitle(vInfo, first), default, details, updates);
+            UpdateBbdownMetadata(dir, input, ResolvePageTitle(vInfo, first), default, details, updates,
+                vInfo.SeasonId, vInfo.ShowSeasonType);
             Log($"已更新 {Path.Combine(dir, BbdownMetadataReader.FileName)}: {updates.Count} 个分P (不下载媒体)");
         }
         catch (Exception ex)

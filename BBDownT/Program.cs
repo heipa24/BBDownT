@@ -1006,7 +1006,8 @@ partial class Program
                     // 否则这个目录以后连 ud --danmaku-only 都进不去(没有 danmakuFormats 也没有 pages[])
                     if (myOption.DanmakuOnly)
                     {
-                        WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails);
+                        WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails,
+                            vInfo.SeasonId, vInfo.ShowSeasonType);
                         DeleteEmptyDownloadDirectory(p.aid);
                         return DownloadPageOutcome.ExclusiveArtifact;
                     }
@@ -1052,7 +1053,7 @@ partial class Program
                         return previewOutcome;
                     return HandleExistingOutput(myOption, savePath, desc, title, p.ownerName ?? "", episodeId,
                         File.Exists(coverPath) ? coverPath : "", lang, subtitleInfo, p.points, p.pubTime,
-                        input, p, pageDetails, markers, relatedTask);
+                        input, p, pageDetails, markers, relatedTask, vInfo.SeasonId, vInfo.ShowSeasonType);
                 }
 
                 if (StopPreviewMediaDownload(parsedResult)) return DownloadPageOutcome.Failed;
@@ -1181,7 +1182,7 @@ partial class Program
                     return HandleExistingOutput(myOption, savePath, desc, title, p.ownerName ?? "",
                         (pagesCount > 1 || (bangumi && !vInfo.IsBangumiEnd)) ? p.title : "",
                         File.Exists(coverPath) ? coverPath : "", lang, subtitleInfo, p.points, p.pubTime,
-                        input, p, pageDetails, markers, relatedTask);
+                        input, p, pageDetails, markers, relatedTask, vInfo.SeasonId, vInfo.ShowSeasonType);
                 }
                 if (StopPreviewMediaDownload(parsedResult)) return DownloadPageOutcome.Failed;
                 var pad = string.Empty.PadRight(clips.Count.ToString().Length, '0');
@@ -1240,7 +1241,8 @@ partial class Program
             }
 
             if (!string.IsNullOrWhiteSpace(savePath)) {
-                WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails);
+                WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails,
+                    vInfo.SeasonId, vInfo.ShowSeasonType);
                 relatedTask?.AddSavePath(savePath);
             }
             return DownloadPageOutcome.Completed;
@@ -1491,7 +1493,8 @@ partial class Program
     private static DownloadPageOutcome HandleExistingOutput(
         MyOption myOption, string savePath, string desc, string title, string author, string episodeId,
         string coverPath, string lang, List<Subtitle> subtitleInfo, List<ViewPoint>? points, long pubTime,
-        string input, Page p, BbdownPageDetails? pageDetails, BbdownMarkers markers, DownloadTask? relatedTask)
+        string input, Page p, BbdownPageDetails? pageDetails, BbdownMarkers markers, DownloadTask? relatedTask,
+        long seasonId = 0, int showSeasonType = 0)
     {
         var outcome = DownloadPageOutcome.AlreadyExists;
         if (ShouldRefreshExistingMetadata(myOption, savePath))
@@ -1520,7 +1523,7 @@ partial class Program
         if (outcome.IsSuccessful())
         {
             relatedTask?.AddSavePath(savePath);
-            WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails);
+            WriteBbdownMetadata(savePath, input, title, p, markers, pageDetails, seasonId, showSeasonType);
         }
         // coverPath 在未下载封面时为空串, 直接 Delete 会抛异常
         if (!string.IsNullOrEmpty(coverPath)) File.Delete(coverPath);

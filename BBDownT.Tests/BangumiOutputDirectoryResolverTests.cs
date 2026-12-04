@@ -358,6 +358,41 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     }
 
     [Fact]
+    public void UsesStoredSeasonIdentityWithoutCallingTheApi()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"),
+            """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"showSeasonType":4}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        var deps = Deps(probe, _ => throw new InvalidOperationException("bbdown.json 已带季节身份, 不该再查接口"));
+
+        var result = BangumiOutputDirectoryResolver.Apply(
+            Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(Path.Combine(subject + "_1733", "[P1]罗小黑战记.mp4"), result);
+    }
+
+    [Fact]
+    public void FallsBackToTheApiWhenOnlySeasonTypeIsStored()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"),
+            """{"url":"https://www.bilibili.com/bangumi/play/ss28198","showSeasonType":4}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        var calls = 0;
+        var deps = Deps(probe, _ => { calls++; return new PgcWork(4, 28198); });
+
+        BangumiOutputDirectoryResolver.Apply(
+            Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void RenamesARealDirectoryThroughTheRealProbe()
     {
         using var files = new MediaTestDirectory();

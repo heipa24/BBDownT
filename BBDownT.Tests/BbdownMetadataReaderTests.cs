@@ -107,6 +107,60 @@ public class BbdownMetadataReaderTests : IDisposable
     }
 
     [Fact]
+    public void Read_SeasonIdentity_IsParsedWhenPresent()
+    {
+        var dir = CreateDir("season", """
+            {
+              "url": "https://www.bilibili.com/bangumi/play/ss1733",
+              "seasonId": 1733,
+              "showSeasonType": 4,
+              "pages": [ { "page": 1, "file": "a.mp4" } ]
+            }
+            """);
+
+        var metadata = BbdownMetadataReader.TryRead(dir);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(1733, metadata.SeasonId);
+        Assert.Equal(4, metadata.ShowSeasonType);
+    }
+
+    [Fact]
+    public void Read_LegacyFileWithoutSeasonIdentity_ReturnsZeros()
+    {
+        var dir = CreateDir("legacy-season", """
+            {
+              "url": "https://www.bilibili.com/bangumi/play/ss1733",
+              "pages": [ { "page": 1, "file": "a.mp4" } ]
+            }
+            """);
+
+        var metadata = BbdownMetadataReader.TryRead(dir);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(0, metadata.SeasonId);
+        Assert.Equal(0, metadata.ShowSeasonType);
+    }
+
+    [Fact]
+    public void Read_NonNumericSeasonIdentity_FallsBackToZero()
+    {
+        var dir = CreateDir("bad-season", """
+            {
+              "url": "https://www.bilibili.com/bangumi/play/ss1733",
+              "seasonId": "1733",
+              "showSeasonType": "4"
+            }
+            """);
+
+        var metadata = BbdownMetadataReader.TryRead(dir);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(0, metadata.SeasonId);
+        Assert.Equal(0, metadata.ShowSeasonType);
+    }
+
+    [Fact]
     public void Read_NonArrayPages_YieldsEmptyPageList()
     {
         var dir = CreateDir("weird", """{ "url": "BV1xx411c7mD", "pages": "不是数组" }""");
