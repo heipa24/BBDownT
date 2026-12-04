@@ -145,6 +145,24 @@ public class CommandLineInvokerTests
     }
 
     [Fact]
+    public void RootExecution_RejectsUpdateDownloadedOnlyOptions()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => Program.RejectUpdateDownloadedOnlyOptions(
+            new MyOption { MetadataExport = true, JsonOnly = true, ScratchDir = @"D:\scratch" }));
+
+        Assert.Contains("-em/--export-metadata", ex.Message);
+        Assert.Contains("--json-only", ex.Message);
+        Assert.Contains("-sd/--scratch-dir", ex.Message);
+        Assert.Contains("update-downloaded(ud)", ex.Message);
+    }
+
+    [Fact]
+    public void RootExecution_AllowsPlainDownloadOptions()
+    {
+        Program.RejectUpdateDownloadedOnlyOptions(new MyOption());
+    }
+
+    [Fact]
     public async Task ConcurrentMuxOption_DefaultsToFour_AndBindsExplicitValue()
     {
         var defaults = await BindAsync([]);

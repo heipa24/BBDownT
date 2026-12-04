@@ -288,15 +288,16 @@ public class CommandLineEntryTests
     }
 
     [Fact]
-    public async Task MissingUrl_WithExportMetadata_PrintsBothInvocations()
+    public async Task MissingUrl_WithExportMetadata_PointsToUd()
     {
         var result = await Invoke(["-em"]);
 
         Assert.Equal(1, result.ExitCode);
         Assert.Equal(0, result.DownloadCalls);
-        Assert.Contains("缺少要下载的视频地址 <url>", result.Error);
-        Assert.Contains("BBDownT ud", result.Error);
-        Assert.Contains("BBDownT \"<视频地址>\" -em", result.Error);
+        Assert.Contains("以下参数只能配合 ud 子命令使用:", result.Error);
+        Assert.Contains("-em/--export-metadata 只能配合 ud 子命令使用", result.Error);
+        Assert.Contains("BBDownT ud \"<目录>\" -em", result.Error);
+        Assert.DoesNotContain("BBDownT \"<视频地址>\" -em", result.Error);
         Assert.DoesNotContain("Required argument missing", result.Error);
     }
 
@@ -307,9 +308,34 @@ public class CommandLineEntryTests
 
         Assert.Equal(1, result.ExitCode);
         Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("以下参数只能配合 ud 子命令使用:", result.Error);
         Assert.Contains("-am/--apply-metadata 只能配合 ud 子命令使用", result.Error);
         Assert.Contains("BBDownT ud \"<目录>\" -am", result.Error);
         Assert.DoesNotContain("Required argument missing", result.Error);
+    }
+
+    [Fact]
+    public async Task MissingUrl_WithJsonOnly_PointsToUd()
+    {
+        var result = await Invoke(["--json-only"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("以下参数只能配合 ud 子命令使用:", result.Error);
+        Assert.Contains("BBDownT ud \"<目录>\" --json-only", result.Error);
+        Assert.DoesNotContain("BBDownT \"<视频地址>\" --json-only", result.Error);
+    }
+
+    [Fact]
+    public async Task MissingUrl_WithScratchDir_PointsToUd()
+    {
+        var result = await Invoke(["-sd", @"D:\scratch"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("以下参数只能配合 ud 子命令使用:", result.Error);
+        Assert.Contains("BBDownT ud \"<目录>\" -am -sd", result.Error);
+        Assert.DoesNotContain("BBDownT \"<视频地址>\" --metadata-only -sd", result.Error);
     }
 
     [Fact]
@@ -331,11 +357,12 @@ public class CommandLineEntryTests
 
         Assert.Equal(0, result.ExitCode);
         Assert.DoesNotContain("【仅 ud】", result.Output);
-        Assert.DoesNotContain("-am, --apply-metadata", result.Output);
-        Assert.DoesNotContain("-eml, --export-metadata-local", result.Output);
-        Assert.DoesNotContain("-cm, --concurrent-mux", result.Output);
-        Assert.Contains("【ud 或单视频】", result.Output);
-        Assert.Contains("【ud 或 --metadata-only】", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -em, --export-metadata", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -eml, --export-metadata-local", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -am, --apply-metadata", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -cm, --concurrent-mux", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -sd, --scratch-dir", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  --json-only", result.Output);
         Assert.Contains("仅 ud 可用的参数见 BBDownT ud --help", result.Output);
     }
 
@@ -345,9 +372,12 @@ public class CommandLineEntryTests
         var result = await Invoke(["ud", "--help"], config: "");
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Contains("-am, --apply-metadata", result.Output);
+        Assert.Contains("-em, --export-metadata", result.Output);
         Assert.Contains("-eml, --export-metadata-local", result.Output);
+        Assert.Contains("-am, --apply-metadata", result.Output);
         Assert.Contains("-cm, --concurrent-mux", result.Output);
+        Assert.Contains("-sd, --scratch-dir", result.Output);
+        Assert.Contains("--json-only", result.Output);
         Assert.Contains("【仅 ud】", result.Output);
     }
 
@@ -357,9 +387,12 @@ public class CommandLineEntryTests
         var result = await Invoke(["login", "--help"], config: "");
 
         Assert.Equal(0, result.ExitCode);
-        Assert.DoesNotContain("-am, --apply-metadata", result.Output);
-        Assert.DoesNotContain("-eml, --export-metadata-local", result.Output);
-        Assert.DoesNotContain("-cm, --concurrent-mux", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -em, --export-metadata", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -eml, --export-metadata-local", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -am, --apply-metadata", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -cm, --concurrent-mux", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  -sd, --scratch-dir", result.Output);
+        Assert.DoesNotMatch(@"(?m)^  --json-only", result.Output);
     }
 
     [Fact]

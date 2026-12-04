@@ -111,10 +111,6 @@ Options:
   --skip-subtitle                                              跳过字幕下载
   --skip-cover                                                 跳过封面下载
   --metadata-only                                              输出文件已存在时仅更新其元数据(标题/描述/封面/章节/字幕)，不重新下载或重编码音视频流；会保留原文件已有的音频语言/字幕标题等标签，接口只返回试看片段时先校验原文件为完整正片再刷新(需要 ffprobe)
-  -em, --export-metadata                                       【ud 或单视频】已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)
-  -sd, --scratch-dir <scratch-dir>                             【ud 或 --metadata-only】元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)
-  --json-only                                                  【ud 或单视频】仅更新 bbdownt.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频
-  -ns, --new-seasons                                           【仅 ud】重新读系列菜单, 把系列目录里还没有的季按 -S 的方式下载并登记进系列清单; 只对 kind="series" 的 PGC 系列目录生效, 与 --json-only/--danmaku-only/--metadata-only 等仅刷新产物的选项互斥
   --force-http                                                 下载音视频时强制使用HTTP协议替换HTTPS(默认开启)
   -dd, --download-danmaku                                      下载弹幕；本次要产出的格式都已存在则跳过下载（`ud` 下总是重新下载刷新）
   -ddf, --download-danmaku-formats <download-danmaku-formats>  指定需下载的弹幕格式, 用逗号分隔, 可选 xml/ass/proto, 默认: "xml,ass,proto"
@@ -188,7 +184,7 @@ Commands:
   ud, update-downloaded <dir>  按各目录 bbdownt.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdownt.json 不下载; --export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; --export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdownt.json; -ns/--new-seasons 重读系列菜单, 把系列清单里还没有的季按 -S 的方式下载并登记
 ```
 
-标有【仅 ud】的参数（`-am`、`-eml`、`-cm`、`-ns`/`--new-seasons`）只出现在 `BBDownT ud --help` 的 Options 里，根命令和 `login`/`logintv`/`serve` 的帮助不会再列出；`BBDownT ud --help` 的用法行也只列 ud 自己的参数，不会再出现根命令的 `<url>`。
+标有【仅 ud】的参数（`-em`、`-eml`、`-am`、`-cm`、`-sd`、`--json-only`、`-ns`/`--new-seasons`）只出现在 `BBDownT ud --help` 的 Options 里，根命令和 `login`/`logintv`/`serve` 的帮助不会再列出；`BBDownT ud --help` 的用法行也只列 ud 自己的参数，不会再出现根命令的 `<url>`。
 
 `login`/`logintv` 除继承上面的全局参数外，还各自带有两个二维码呈现参数（`BBDownT login --help` 的节选）：
 
@@ -516,7 +512,7 @@ BBDownT --sub-only -ia --skip-ai false "https://www.bilibili.com/video/BV1qt4y1X
 
 ---
 
-`--metadata-only` 在输出文件已存在时不再下载音视频，而是以该文件为输入重新封装，只写回最新元数据(标题/描述/封面/章节/字幕)，音视频流保持 `-c copy` 搬运。刷新写入 `.partial` 暂存文件（默认在视频同目录，`--scratch-dir` 可以把它放到另一块盘），成功后才原子替换；ffmpeg 失败、暂存文件缺失或暂存时长与原文件对不上时，原文件保持字节级不变。
+`--metadata-only` 在输出文件已存在时不再下载音视频，而是以该文件为输入重新封装，只写回最新元数据(标题/描述/封面/章节/字幕)，音视频流保持 `-c copy` 搬运。刷新写入 `.partial` 暂存文件（默认在视频同目录；`ud` 下可用 `--scratch-dir` 把它放到另一块盘），成功后才原子替换；ffmpeg 失败、暂存文件缺失或暂存时长与原文件对不上时，原文件保持字节级不变。
 
 刷新会先用 ffprobe 读回原文件已有的容器与流级标签(音频语言、字幕标题等)再写回，因为封装命令关闭了元数据继承；`--language`(音轨语言标签)未指定、字幕接口不再返回同一条字幕时，不读回来就会被清成 `und`。`--simply-mux` 与 `--skip-mux` 下不做标签透传(前者本就不写这些标签，后者不触发刷新)。
 
@@ -581,7 +577,7 @@ D:\Anime\某番剧\
 
 33 秒已经贴着"无论如何都要往机械盘写一遍"的地板（1.36 GB ÷ 实测落盘速率 40 MB/s ≈ 34 秒），也就是说收益全部来自读写分流，不是少写了字节。附带一个结论：暂存换到固态之后，`faststart` 的代价从 91 秒掉到 4 秒，不必再为了速度牺牲它（`--no-faststart` 依旧保留，两块盘都在机械盘上时它仍是更省的那个）。
 
-用法与坑：`-sd %TEMP%`（Windows）或 `-sd /mnt/nvme/tmp`（Linux，需单独挂载，`/tmp` 与 `/home` 同属一个文件系统时会自动退回）；目录不存在会创建，写回前还会清掉上次硬杀留在暂存目录里的半集文件。每个并发 worker 各占约一整集的空间，所以 `-cm 4` 配 2 GB 的剧集要准备约 8 GB；起批前会按最大一集做预检，连一集都放不下就直接报红退出，够单集却不够并发时提示该把 `-cm` 降到几。两个分区同属一块物理盘时会被判成"不同卷"，于是白拷一遍——只是慢一点，不会错。`--metadata-only` 的一步式刷新同样认这个参数。
+用法与坑：`-sd %TEMP%`（Windows）或 `-sd /mnt/nvme/tmp`（Linux，需单独挂载，`/tmp` 与 `/home` 同属一个文件系统时会自动退回）；目录不存在会创建，写回前还会清掉上次硬杀留在暂存目录里的半集文件。每个并发 worker 各占约一整集的空间，所以 `-cm 4` 配 2 GB 的剧集要准备约 8 GB；起批前会按最大一集做预检，连一集都放不下就直接报红退出，够单集却不够并发时提示该把 `-cm` 降到几。两个分区同属一块物理盘时会被判成"不同卷"，于是白拷一遍——只是慢一点，不会错。`ud` 的 `--metadata-only` 一步式刷新同样认这个参数。
 
 **并发数怎么调**：`-cm`（`--concurrent-mux`）默认 4，取值 1-16。SSD 上 4-8 个 ffmpeg 通常能近乎线性压缩总耗时；机械盘尤其是 NAS/网络盘上并发越高越可能互相抢带宽，建议 1-2。`--debug` 时会强制串行，以免多个文件的调试日志交错。用了 `-sd` 时并发还受暂存盘余量约束（每个 worker 各占约一整集）。
 
@@ -589,7 +585,7 @@ D:\Anime\某番剧\
 
 **没产出时会告诉你为什么**：某个目录一个 sidecar 都没写出、或某个文件被跳过时，日志给出具体原因——`跳过 P3: 找不到已存在的输出文件, 试过 bbdownt.json 记录的 <完整路径> 与 按模板拼出的 <完整路径>`、`有 bbdownt.json 但读不出来源(既无 url 又无 sourceId, 或 JSON 损坏)`，每个目录末尾还有一行 `写出 n 个 sidecar, 跳过 m 个, 共 k 页`。若 `k` 远小于 `bbdownt.json` 记载的分P数，前面会有 `追更跳过接口已不存在的分P: …`，说明上游改了这部番剧的分P结构（合集、撤集、番外重排）；这种情况宁可不写——按页号去猜一个文件会把别的集的元数据盖到当前集上。
 
-**与其他参数的关系**：`--export-metadata` 不需要 ffmpeg（只需要 ffprobe），`--apply-metadata` 需要 ffmpeg 且不能与 `--skip-mux` 同时使用；两者互斥，也必须与 `--metadata-only`、`--json-only`、`--danmaku-only`、`--sub-only`、`--cover-only` 等独占模式分开给。`--apply-metadata` 只用于 `ud`（它按目录扫描，不接受视频链接）。`--scratch-dir` 不与任何模式互斥（它只挪暂存文件的位置），但只与 `--export-metadata` 同给时用不到——导出只写几百字节的 JSON 与封面/字幕，刻意不走暂存卷；与 `--skip-mux` 同给同样用不到（没有封装可做）。导出侧仍受试看片段保护：已存在的文件时长明显短于整集时只告警跳过。
+**与其他参数的关系**：`--export-metadata` 不需要 ffmpeg（只需要 ffprobe），`--apply-metadata` 需要 ffmpeg 且不能与 `--skip-mux` 同时使用；两者互斥，也必须与 `--metadata-only`、`--json-only`、`--danmaku-only`、`--sub-only`、`--cover-only` 等独占模式分开给。`--export-metadata`、`--apply-metadata`、`--scratch-dir`、`--json-only` 都只用于 `ud`（按目录扫描，不接受视频链接）；根命令给这些参数会直接报错，帮助里也只在 `BBDownT ud --help` 列出。`--scratch-dir` 不与任何模式互斥（它只挪暂存文件的位置），但只与 `--export-metadata` 同给时用不到——导出只写几百字节的 JSON 与封面/字幕，刻意不走暂存卷；与 `--skip-mux` 同给同样用不到（没有封装可做）。导出侧仍受试看片段保护：已存在的文件时长明显短于整集时只告警跳过。
 
 </details>
 
@@ -753,7 +749,7 @@ BBDownT ud "D:\Anime" --only-show-info
 - 入选目录若标记为全集下载（或旧文件的分P数大于1），追更会自动按 `-p ALL` 执行以取到新集；显式传入的 `-p` 优先。
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdownt.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。
 - `--export-metadata` 与 `--metadata-only` 一样只处理记载过的分P（并优先按 `pages[].file` 记的成品文件名定位），只是产物是视频外部的 sidecar 而不是重写视频；`--apply-metadata` 不读 `bbdownt.json`，而是扫描目录树里所有 `.meta.json` 并发写回；`--export-metadata-local` 同样扫整棵目录树里的视频文件（不要求 `bbdownt.json`），只是数据源换成文件本身。三个参数互斥、也不能与 `--metadata-only`/`--json-only` 同用。详见上两节。
-- `--json-only` 是迁移模式：只把各目录的 `bbdownt.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥；根命令 `BBDownT <视频> --json-only` 也可以单独为一个视频登记元数据。
+- `--json-only` 是迁移模式：只把各目录的 `bbdownt.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥，且只接受 `ud`。
 - `-ns`/`--new-seasons` 是"补新季"：对 `kind: "series"` 的 PGC 系列目录重读系列菜单，把清单里没有的季整季下载并登记。它与上面那些"只刷新已有产物"的开关（`--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata`）互斥，且只接受 `ud`；`seasons[]` 为空的旧版系列 json 会跳过，避免把整个系列下一遍。
 - 独占模式下记载的集号若在当前接口里已经不存在（撤集、`ss` 重新映射到别的季、目录改名），只会告警跳过该集，不影响该目录的其余分P。
 

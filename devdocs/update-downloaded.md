@@ -40,10 +40,10 @@
 
 ## --json-only 迁移模式
 
-`BBDownT ud <目录> --json-only`（或根命令 `BBDownT <视频> --json-only`）：只更新 `bbdownt.json`，不调 playurl、不写任何媒体文件。
+`BBDownT ud <目录> --json-only`：只更新 `bbdownt.json`，不调 playurl、不写任何媒体文件；根命令不接受这个参数。
 
 - **实现**：`DownloadPagesAsync` 在 plan 计算后、runner 之前早退（`Program.UpdateBbdowntJsonOnly`）。页集合复用 `plan.Pages`（显式 `-p` 可收窄，缺省全集，新集也会建无 `file` 条目）。
-- **目标目录**：ud 场景由 `BuildChild` 直通 `metadata.Dir`（`MyOption.BbdowntJsonDir`，`ForBatchVideo` 会重置），免疫 `-F/-M` 漂移；根命令场景回落 `FormatSavePath` 推导。
+- **目标目录**：由 `BuildChild` 直通 `metadata.Dir`（`MyOption.BbdowntJsonDir`，`ForBatchVideo` 会重置），免疫 `-F/-M` 漂移；该模式不再有根命令入口，不需要 `FormatSavePath` 回退。
 - **语义**：迁移不改写用法标记（markers 传 `default`，`selectPage`/`danmakuFormats` 保留历史值）；`--only-show-info` 下是干跑不落盘；与 `--danmaku-only`/`--metadata-only` 互斥（`UpdateDownloaded.Validate`），与其他独占模式同给时 `HandleConflictingOptions` 显式忽略。它不算 artifact-only 模式，更新的是全部分P。
 
 ## 大会员门槛分析（为什么 json-only 无需大会员）
@@ -99,9 +99,9 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 三个全局选项（`CommandLineInvoker.cs`，紧跟 `--metadata-only`）：`--export-metadata/-em`、`--apply-metadata/-am`、`--concurrent-mux/-cm`（int，默认 4，1-16，带 `AddValidator`）。`MyOption` 上对应 `MetadataExport`/`MetadataApply`/`ConcurrentMux` 一律 **internal**：`ServeRequestOptions : MyOption` + `[JsonSerializable(typeof(MyOption))]` 会把每个 public 属性变成 HTTP 任务可设置的字段，而"整目录并发重封装"不能有 API 入口（同 `BbdowntJsonDir`/`SelectPageSpecified` 的先例）。副作用：`SetUpWork` 那行 `JsonSerializer.Serialize(myOption…)` 调试输出不再显示这三个开关，改由 `HandleConflictingOptions`/导出侧各补一条 `LogDebug`。
 
-校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em`/`-eml`/`-am` 三者互斥（同一个流程的三步，实现里收成一次 `sidecarSteps` 计数，免得两两列规则长成一堆分支）；三者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 与 `-eml` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它们按目录扫描整棵目录树，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写），`-eml + --use-mp4box` 同理（抽流只有 ffmpeg 会做）。
+校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em`/`-eml`/`-am` 三者互斥（同一个流程的三步，实现里收成一次 `sidecarSteps` 计数，免得两两列规则长成一堆分支）；三者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。`-em`/`--json-only`/`-sd` 现在也只接受 ud：根命令在 `DoWorkAsync` 里、进 `ExecuteWorkAsync` 之前直接 `ArgumentException`（单视频导出、单视频登记、根命令 `--metadata-only` 配暂存都取消）；`-am` 与 `-eml` 仍在 `ExecuteWorkAsync` 开头拒绝——它们按目录扫描整棵目录树，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写），`-eml + --use-mp4box` 同理（抽流只有 ffmpeg 会做）。
 
-命令行帮助按这条边界标注归属：`-am`/`-eml`/`-cm` 标【仅 ud】且只出现在 `BBDownT ud --help` 的 Options 里（根命令、`login`/`logintv`/`serve` 的帮助都过滤掉）；`-em`/`--json-only` 标【ud 或单视频】，`-sd` 标【ud 或 --metadata-only】。`CommandLineHelp.cs` 另外替换了 Usage/Arguments/Options 三个分区，`BBDownT ud --help` 只列 ud 自己的 `<dir>`，不会再显示根命令的 `<url>`。
+命令行帮助按这条边界标注归属：`-em`/`-eml`/`-am`/`-cm`/`-sd`/`--json-only`/`-ns` 都标【仅 ud】，且只出现在 `BBDownT ud --help` 的 Options 里（根命令、`login`/`logintv`/`serve` 的帮助都过滤掉）。`CommandLineHelp.cs` 另外替换了 Usage/Arguments/Options 三个分区，`BBDownT ud --help` 只列 ud 自己的 `<dir>`，不会再显示根命令的 `<url>`。
 
 ### sidecar 形态
 

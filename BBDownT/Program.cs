@@ -265,13 +265,16 @@ partial class Program
         //显式抛出异常
         if (commandLineResult.Errors.Any())
         {
-            // 照着 --help 只抄参数(如 `bbdownt -em`)时, System.CommandLine 只会说
-            // "Required argument missing for command: 'BBDownT'."，既不指路也看不出该用 ud。
+            // 误把仅 ud 参数用在根命令(如 `bbdownt -em`、`bbdownt --json-only`)时,
+            // System.CommandLine 只会说 "Required argument missing for command: 'BBDownT'."，
+            // 既不指路也看不出该用 ud。
             if (commandLineResult.CommandResult.Command == rootCommand
                 && CommandLineInvoker.IsUrlMissing(commandLineResult))
             {
                 Console.ForegroundColor = ConsoleColor.Red;
-                Console.Error.WriteLine("缺少要下载的视频地址 <url>。");
+                Console.Error.WriteLine(CommandLineInvoker.HasUpdateDownloadedOnlyOption(commandLineResult)
+                    ? "以下参数只能配合 ud 子命令使用:"
+                    : "缺少要下载的视频地址 <url>。");
                 Console.ResetColor();
                 foreach (var line in CommandLineInvoker.DescribeMissingUrlUsage(commandLineResult))
                     Console.Error.WriteLine(line);
@@ -1605,7 +1608,26 @@ partial class Program
 
 
     private static async Task DoWorkAsync(MyOption myOption) =>
-        await RunWithFailureReportingAsync(() => ExecuteWorkAsync(myOption));
+        await RunWithFailureReportingAsync(() =>
+        {
+            RejectUpdateDownloadedOnlyOptions(myOption);
+            return ExecuteWorkAsync(myOption);
+        });
+
+    /// <summary>
+    /// -em/--json-only/-sd 只在 ud 的目录扫描语义下有意义；根命令是"给一个视频链接"，
+    /// 参数解析阶段仍能识别它们(global option)，但执行前必须拒绝，不能悄悄退化成按目录处理。
+    /// </summary>
+    internal static void RejectUpdateDownloadedOnlyOptions(MyOption option)
+    {
+        var given = new List<string>();
+        if (option.MetadataExport) given.Add("-em/--export-metadata");
+        if (option.JsonOnly) given.Add("--json-only");
+        if (!string.IsNullOrWhiteSpace(option.ScratchDir)) given.Add("-sd/--scratch-dir");
+        if (given.Count == 0) return;
+        throw new ArgumentException($"{string.Join("、", given)} 只能与 update-downloaded(ud) 配合使用: "
+            + "它们按目录扫描, 不接受视频链接");
+    }
 
     /// <summary>
     /// 统一的任务失败展示: 根命令下载与追更子命令共用, 保证两条入口都打印根因并按 1 退出。
