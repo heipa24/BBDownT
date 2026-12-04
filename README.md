@@ -15,7 +15,7 @@
 
 # 快速开始
 
-> 本仓库是上游 [LOVAHE/BBDownT](https://github.com/LOVAHE/BBDownT) 的 fork，`main` 分支基于上游 `v2` 分支开发，除上游功能外还包含一批上游尚未发布的新功能：下载时写出 `bbdownt.json` 元数据、已存在成片只刷元数据（`--metadata-only`）、已下载番剧批量追更（`update-downloaded`/`ud`）、按系列批量下载与追新季（`-S`/`--select-series`、`ud --new-seasons`）、`--update` 用本机 nupkg 重新打包重装等，详见下文使用教程。**本仓库不发布任何预编译产物**：nuget.org 与 GitHub Releases 上的 `BBDownT` 都是上游版本，不含本仓库的改动；需要使用本仓库的代码时请按下文自行构建。
+> 本仓库是上游 [LOVAHE/BBDownT](https://github.com/LOVAHE/BBDownT) 的 fork，`main` 分支基于上游 `v2` 分支开发，除上游功能外还包含一批上游尚未发布的新功能：下载时写出 `bbdownt.json` 元数据、已存在成片只刷元数据（`--metadata-only`）、已下载番剧批量追更（`update-downloaded`/`ud`）、按系列批量下载与追新季（`-S`/`--select-series`、`ud -ns/--new-seasons`）、`--update` 用本机 nupkg 重新打包重装等，详见下文使用教程。**本仓库不发布任何预编译产物**：nuget.org 与 GitHub Releases 上的 `BBDownT` 都是上游版本，不含本仓库的改动；需要使用本仓库的代码时请按下文自行构建。
 
 ## 自行构建
 
@@ -114,7 +114,7 @@ Options:
   -em, --export-metadata                                       【ud 或单视频】已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)
   -sd, --scratch-dir <scratch-dir>                             【ud 或 --metadata-only】元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)
   --json-only                                                  【ud 或单视频】仅更新 bbdownt.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频
-  --new-seasons                                                【仅 ud】重新读系列菜单, 把系列目录里还没有的季按 -S 的方式下载并登记进系列清单; 只对 kind="series" 的 PGC 系列目录生效, 与 --json-only/--danmaku-only/--metadata-only 等仅刷新产物的选项互斥
+  -ns, --new-seasons                                           【仅 ud】重新读系列菜单, 把系列目录里还没有的季按 -S 的方式下载并登记进系列清单; 只对 kind="series" 的 PGC 系列目录生效, 与 --json-only/--danmaku-only/--metadata-only 等仅刷新产物的选项互斥
   --force-http                                                 下载音视频时强制使用HTTP协议替换HTTPS(默认开启)
   -dd, --download-danmaku                                      下载弹幕；本次要产出的格式都已存在则跳过下载（`ud` 下总是重新下载刷新）
   -ddf, --download-danmaku-formats <download-danmaku-formats>  指定需下载的弹幕格式, 用逗号分隔, 可选 xml/ass/proto, 默认: "xml,ass,proto"
@@ -185,10 +185,10 @@ Commands:
   login                        通过APP扫描二维码以登录您的WEB账号
   logintv                      通过APP扫描二维码以登录您的TV账号
   serve                        以服务器模式运行
-  ud, update-downloaded <dir>  按各目录 bbdownt.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdownt.json 不下载; --export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; --export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdownt.json; --new-seasons 重读系列菜单, 把系列清单里还没有的季按 -S 的方式下载并登记
+  ud, update-downloaded <dir>  按各目录 bbdownt.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdownt.json 不下载; --export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; --export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdownt.json; -ns/--new-seasons 重读系列菜单, 把系列清单里还没有的季按 -S 的方式下载并登记
 ```
 
-标有【仅 ud】的参数（`-am`、`-eml`、`-cm`、`--new-seasons`）只出现在 `BBDownT ud --help` 的 Options 里，根命令和 `login`/`logintv`/`serve` 的帮助不会再列出；`BBDownT ud --help` 的用法行也只列 ud 自己的参数，不会再出现根命令的 `<url>`。
+标有【仅 ud】的参数（`-am`、`-eml`、`-cm`、`-ns`/`--new-seasons`）只出现在 `BBDownT ud --help` 的 Options 里，根命令和 `login`/`logintv`/`serve` 的帮助不会再列出；`BBDownT ud --help` 的用法行也只列 ud 自己的参数，不会再出现根命令的 `<url>`。
 
 `login`/`logintv` 除继承上面的全局参数外，还各自带有两个二维码呈现参数（`BBDownT login --help` 的节选）：
 
@@ -667,11 +667,11 @@ BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "黎明前奏 日配
 
 **`ud` 认识系列目录**：`kind: "series"` 的目录被 `ud` 命中时会自动展开成它的季目录逐个追更，也可以直接 `ud` 某个季目录，父级仍是系列目录。系列目录本身不参与"分P数大于 1"那套筛选。
 
-**追更系列后来新增的季**：系列 json 记着 `sourceUrl` 与接口当时给出的全部 `seasons[]`。加 `--new-seasons` 时 `ud` 会用 `sourceUrl` 重读一次系列菜单，把菜单里有、清单里没有的季按 `-S` 的方式整季下载，并写回 `state`/`dir`/`title`：
+**追更系列后来新增的季**：系列 json 记着 `sourceUrl` 与接口当时给出的全部 `seasons[]`。加 `-ns`（`--new-seasons`）时 `ud` 会用 `sourceUrl` 重读一次系列菜单，把菜单里有、清单里没有的季按 `-S` 的方式整季下载，并写回 `state`/`dir`/`title`：
 
 ```
-BBDownT ud "D:\Anime\明日方舟" --new-seasons
-BBDownT ud "D:\Anime" --new-seasons
+BBDownT ud "D:\Anime\明日方舟" -ns
+BBDownT ud "D:\Anime" -ns
 ```
 
 新季目录名取完整 `title`（与 `-S` 一致），未写 `-M` 时落到 `系列目录/<季标题>/`。整季几十集会真的下载，所以默认不自动做，需要时显式给这个开关；与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥，也只接受 `ud`。`seasons[]` 为空的旧版 json 会告警跳过（否则等于整系列重下），`source: "ugc"` 的合集目录不参与（它的追更走视频级发现）。
@@ -754,7 +754,7 @@ BBDownT ud "D:\Anime" --only-show-info
 - `--danmaku-only` 与 `--metadata-only` 是"只刷新已下载条目"的独占模式：只处理 `bbdownt.json` 里已记载的那些分P，不会去取新集。`--sub-only`、`--cover-only`、`--video-only`、`--audio-only`、`--download-all`、`--interactive` 与 `ud` 同时使用会直接报错。
 - `--export-metadata` 与 `--metadata-only` 一样只处理记载过的分P（并优先按 `pages[].file` 记的成品文件名定位），只是产物是视频外部的 sidecar 而不是重写视频；`--apply-metadata` 不读 `bbdownt.json`，而是扫描目录树里所有 `.meta.json` 并发写回；`--export-metadata-local` 同样扫整棵目录树里的视频文件（不要求 `bbdownt.json`），只是数据源换成文件本身。三个参数互斥、也不能与 `--metadata-only`/`--json-only` 同用。详见上两节。
 - `--json-only` 是迁移模式：只把各目录的 `bbdownt.json` 更新到最新结构（补全 `version`/`media`/`download` 与分P的 `cid`/`title` 等字段、登记新集），全程不调播放接口、不写任何媒体文件。与 `--danmaku-only`/`--metadata-only` 互斥；根命令 `BBDownT <视频> --json-only` 也可以单独为一个视频登记元数据。
-- `--new-seasons` 是"补新季"：对 `kind: "series"` 的 PGC 系列目录重读系列菜单，把清单里没有的季整季下载并登记。它与上面那些"只刷新已有产物"的开关（`--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata`）互斥，且只接受 `ud`；`seasons[]` 为空的旧版系列 json 会跳过，避免把整个系列下一遍。
+- `-ns`/`--new-seasons` 是"补新季"：对 `kind: "series"` 的 PGC 系列目录重读系列菜单，把清单里没有的季整季下载并登记。它与上面那些"只刷新已有产物"的开关（`--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata`）互斥，且只接受 `ud`；`seasons[]` 为空的旧版系列 json 会跳过，避免把整个系列下一遍。
 - 独占模式下记载的集号若在当前接口里已经不存在（撤集、`ss` 重新映射到别的季、目录改名），只会告警跳过该集，不影响该目录的其余分P。
 
 执行位置由传入的目录决定，恒为"含 `bbdownt.json` 的目录的父目录"：默认多P模板把成品写在 `视频标题\[P1]分P标题.mp4` 下，只有在这个父目录里执行才会命中既有成品并跳过。因此把番剧目录本身传给 `ud` 与把它的父目录传给 `ud` 是等价的，后者只是会顺带处理兄弟目录。

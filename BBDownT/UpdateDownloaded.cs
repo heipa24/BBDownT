@@ -55,10 +55,10 @@ internal static class UpdateDownloaded
         if (option.NewSeasons)
         {
             if (option.JsonOnly)
-                return "--new-seasons 要下载并登记新季, 不能与 --json-only 同时使用";
+                return "-ns/--new-seasons 要下载并登记新季, 不能与 --json-only 同时使用";
             if (option.DanmakuOnly || option.MetadataOnly || option.MetadataExport
                 || option.MetadataExportLocal || option.MetadataApply)
-                return "--new-seasons 要下载并登记新季, 不能与只刷新已下载产物的 "
+                return "-ns/--new-seasons 要下载并登记新季, 不能与只刷新已下载产物的 "
                     + "--danmaku-only/--metadata-only/--export-metadata/--export-metadata-local/--apply-metadata 同时使用";
         }
         if (option.ConcurrentMux is < 1 or > 16)

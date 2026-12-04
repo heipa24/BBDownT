@@ -211,6 +211,42 @@ public class CommandLineInvokerTests
         Assert.False(boundOption.MetadataApply);
     }
 
+    [Theory]
+    [InlineData("-ns")]
+    [InlineData("--new-seasons")]
+    public async Task UpdateDownloaded_BindsNewSeasons(string alias)
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, _) =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        }));
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(["ud", "D:\\anime", alias]));
+
+        Assert.NotNull(boundOption);
+        Assert.True(boundOption!.NewSeasons);
+    }
+
+    [Fact]
+    public async Task UpdateDownloaded_NewSeasonsOffByDefault()
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((option, _) =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        }));
+
+        Assert.Equal(0, await rootCommand.InvokeAsync(["ud", "D:\\anime"]));
+
+        Assert.NotNull(boundOption);
+        Assert.False(boundOption!.NewSeasons);
+    }
+
     [Fact]
     public async Task NoFaststartOption_IsRegisteredBoundAndOffByDefault()    {
         var defaults = await BindAsync([]);

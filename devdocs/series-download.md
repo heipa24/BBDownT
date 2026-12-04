@@ -87,12 +87,12 @@
 
 `Scan` 跳过 `kind == series` 的目录，系列目录本身不参与"分P数大于 1"那套筛选。
 
-### 追更已有系列的新季（`ud --new-seasons`）
+### 追更已有系列的新季（`ud -ns/--new-seasons`）
 
-系列 json 记着 `sourceUrl`（当初 `-S` 的链接）与 `seasons[]`（接口当时给出的全部季，含 `seasonId`/`menuTitle`/`title`/`dir`/`state`）。新季是一整季几十集，不适合像 UGC 单视频那样默认自动补，因此做成显式开关：
+系列 json 记着 `sourceUrl`（当初 `-S` 的链接）与 `seasons[]`（接口当时给出的全部季，含 `seasonId`/`menuTitle`/`title`/`dir`/`state`）。新季是一整季几十集，不适合像 UGC 单视频那样默认自动补，因此做成显式开关（短名 `-ns`）：
 
 ```
-BBDownT ud "明日方舟" --new-seasons
+BBDownT ud "明日方舟" -ns
 BBDownT ud . --new-seasons
 ```
 
@@ -112,7 +112,7 @@ BBDownT ud . --new-seasons
 - `seasons[]` 为空（旧版 `-S` 写的 json）不发现——无从区分"新季"与"全都没下过"，照菜单下一遍就是整系列重下；`sourceUrl` 缺失同理，只告警。
 - `source == "ugc"` 的系列目录跳过，UGC 的"季"是分区，追更走视频级发现。
 - 接口 `series_id` 与 json 的 `seriesId` 不一致时跳过并告警，防止来源链接被改指到别的系列。
-- 与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥；根命令出现 `--new-seasons` 直接报错。
+- 与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥；根命令出现 `-ns`/`--new-seasons` 直接报错；选项登记进 `IsUpdateDownloadedOnly`，只在 `ud --help` 列出。
 
 ## UGC 合集（普通投稿）
 
@@ -196,7 +196,7 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - 已存在系列目录只扫工作目录的直接子目录，不递归；系列目录在别处时仍需模板写明 `<seriesTitle>`。
 - UGC 只认单视频链接；合集页链接不进入 `-S`。没有分区的合集直接拒绝。
 - UGC 模式不吃 `-M`/`-F`，也不支持按视频级筛选（只能按分区选），分区内多P无法只取某几个分P。
-- `ud --new-seasons` 依赖新版 `-S` 写下的 `sourceUrl` 与 `seasons[]`；只有 `kind:"series"` 与 `seriesTitle` 的旧 json 会被告警跳过，需重新用一次 `-S` 补写。
+- `ud -ns/--new-seasons` 依赖新版 `-S` 写下的 `sourceUrl` 与 `seasons[]`；只有 `kind:"series"` 与 `seriesTitle` 的旧 json 会被告警跳过，需重新用一次 `-S` 补写。
 
 ## 验证
 
@@ -207,6 +207,6 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdownt.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdownt.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
 - UGC 自动发现：分区清单只记 1 个来源时 `ud 高中数学大合集 --json-only` 报"分区 函数 发现 23 个新视频"，从 `[P18]2` 起按当前序号逐个登记进 `sources[]`；`--danmaku-only` 等独占刷新不触发发现。
 - 父目录：把 PGC 系列目录、UGC 合集目录与普通番剧目录放在同一父目录，`ud .` 展开成 3 个目标（季/分区/普通目录）全部成功。
-- 新季：`ep789546` 用 `-S "小刻的画图写话 中配版" --json-only -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"` 写出含 12 季的系列 json；手工删掉 `seasonId 95562`（U探泰拉）后 `ud 明日方舟 --new-seasons` 报"发现 1 个新季"，8 集全部下到 `明日方舟/U探泰拉/`，系列 json 写回 `state:"done"`、`dir:"U探泰拉"`、`title:"U探泰拉"`；同一目录重跑全部"已存在, 跳过下载"。
-- 新季边界：`ud . --new-seasons` 在父目录报"系列 明日方舟 没有新季"；`source:"ugc"` 的系列 json 不发菜单请求；无 `seasons[]` 的旧 json 报"无法区分新季与全部季"；`--json-only` 与根命令使用 `--new-seasons` 均被拒绝。
+- 新季：`ep789546` 用 `-S "小刻的画图写话 中配版" --json-only -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"` 写出含 12 季的系列 json；手工删掉 `seasonId 95562`（U探泰拉）后 `ud 明日方舟 -ns` 报"发现 1 个新季"，8 集全部下到 `明日方舟/U探泰拉/`，系列 json 写回 `state:"done"`、`dir:"U探泰拉"`、`title:"U探泰拉"`；同一目录重跑全部"已存在, 跳过下载"。
+- 新季边界：`ud . -ns` 在父目录报"系列 明日方舟 没有新季"；`source:"ugc"` 的系列 json 不发菜单请求；无 `seasons[]` 的旧 json 报"无法区分新季与全部季"；`--json-only` 与根命令使用 `-ns/--new-seasons` 均被拒绝。
 - 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）。
