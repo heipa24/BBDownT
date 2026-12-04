@@ -187,7 +187,7 @@ partial class Program
         rootCommand.Description = "BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件."
             + Environment.NewLine + "下载单个视频: BBDownT <url> [选项]"
             + Environment.NewLine + "追更/批量处理已下载目录: BBDownT ud <目录> [选项]"
-            + Environment.NewLine + "带【仅 ud】标记的参数只能跟在 ud 后面使用.";
+            + Environment.NewLine + "仅 ud 可用的参数见 BBDownT ud --help.";
         rootCommand.TreatUnmatchedTokensAsErrors = true;
 
         var parser = new CommandLineBuilder(rootCommand)

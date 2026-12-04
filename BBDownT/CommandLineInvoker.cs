@@ -308,6 +308,15 @@ internal static class CommandLineInvoker
         AllOptions.SelectMany(option => option.Aliases).Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>
+    /// 只允许跟在 ud 后面的参数。它们仍是 global option（子命令复用同一批实例），
+    /// 但根命令与 login/serve 的 --help 不展示，只有 `BBDownT ud --help` 列出来。
+    /// </summary>
+    internal static bool IsUpdateDownloadedOnly(Option option) =>
+        ReferenceEquals(option, MetadataApply)
+        || ReferenceEquals(option, MetadataExportLocal)
+        || ReferenceEquals(option, ConcurrentMux);
+
+    /// <summary>
     /// 解析结果是否只是"缺视频地址"。
     /// 不匹配 System.CommandLine 的消息文本，只看结构：本次只有一条错误、错误挂在根命令上，
     /// 且 <url> 一个 token 都没拿到。混进别的错误(如 `-q` 没给值)时交回通用分支完整列出。
@@ -345,6 +354,7 @@ internal static class CommandLineInvoker
         {
             lines.Add("-cm/--concurrent-mux 只影响 ud 的 -am 与 -eml 并发, 请与它们一起给:");
             lines.Add("  BBDownT ud \"<目录>\" -am -cm 4");
+            lines.Add("  BBDownT ud \"<目录>\" -eml -cm 4");
         }
         if (WasGiven(ScratchDir))
         {

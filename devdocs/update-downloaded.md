@@ -101,7 +101,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 校验集中在 `UpdateDownloaded.Validate`（任何文件系统操作之前）：`-em`/`-eml`/`-am` 三者互斥（同一个流程的三步，实现里收成一次 `sidecarSteps` 计数，免得两两列规则长成一堆分支）；三者都与 `--metadata-only`/`--json-only`/`--danmaku-only`/`--sub-only`/`--cover-only`/`--video-only`/`--audio-only` 互斥；`-am` 额外拒绝 `--skip-mux`（写回就是混流，`--metadata-only + --skip-mux` 今天只警告，但那样等于什么都没做）；`-cm` 越界拒绝。`--scratch-dir/-sd` 是第四个写回选项（`Option<string>`，值必填，紧挨 `-cm` 归入同一族，见下节）：它不进 `UpdateDownloaded.Validate`（与任何模式都不冲突，用不到也只是白给），也不加 `AddValidator`（合法性取决于磁盘现状而不是字面量）；值必须必填是 `ZeroOrOne` 的教训——那样 `--scratch-dir -cm 2` 会把 `-cm` 吞成目录名，而 binder 补默认值也救不回这种歧义。根命令只允许 `-em`（与 `--json-only` 同款早退，天然可用）；`-am` 与 `-eml` 在 `ExecuteWorkAsync` 开头直接抛 `ArgumentException`——它们按目录扫描整棵目录树，与"给出一个视频链接"的入口语义不符，也省掉一份扫描根回退逻辑的重复。`-am + --use-mp4box` 只 `LogDebug` 忽略（mp4box 不能原地重写），`-eml + --use-mp4box` 同理（抽流只有 ffmpeg 会做）。
 
-命令行帮助按这条边界标注归属：`-am`/`-eml`/`-cm` 标【仅 ud】，`-em`/`--json-only` 标【ud 或单视频】，`-sd` 标【ud 或 --metadata-only】。`CommandLineHelp.cs` 另外替换了 Usage/Arguments 两个分区，`BBDownT ud --help` 只列 ud 自己的 `<dir>`，不会再显示根命令的 `<url>`。
+命令行帮助按这条边界标注归属：`-am`/`-eml`/`-cm` 标【仅 ud】且只出现在 `BBDownT ud --help` 的 Options 里（根命令、`login`/`logintv`/`serve` 的帮助都过滤掉）；`-em`/`--json-only` 标【ud 或单视频】，`-sd` 标【ud 或 --metadata-only】。`CommandLineHelp.cs` 另外替换了 Usage/Arguments/Options 三个分区，`BBDownT ud --help` 只列 ud 自己的 `<dir>`，不会再显示根命令的 `<url>`。
 
 ### sidecar 形态
 

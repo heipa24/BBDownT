@@ -325,15 +325,41 @@ public class CommandLineEntryTests
     }
 
     [Fact]
-    public async Task RootHelp_MarksSubcommandOnlyOptions()
+    public async Task RootHelp_OmitsUpdateDownloadedOnlyOptions()
     {
         var result = await Invoke(["--help"], config: "");
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Contains("【仅 ud】", result.Output);
+        Assert.DoesNotContain("【仅 ud】", result.Output);
+        Assert.DoesNotContain("-am, --apply-metadata", result.Output);
+        Assert.DoesNotContain("-eml, --export-metadata-local", result.Output);
+        Assert.DoesNotContain("-cm, --concurrent-mux", result.Output);
         Assert.Contains("【ud 或单视频】", result.Output);
         Assert.Contains("【ud 或 --metadata-only】", result.Output);
-        Assert.Contains("带【仅 ud】标记的参数只能跟在 ud 后面使用", result.Output);
+        Assert.Contains("仅 ud 可用的参数见 BBDownT ud --help", result.Output);
+    }
+
+    [Fact]
+    public async Task UpdateDownloadedHelp_ListsUpdateDownloadedOnlyOptions()
+    {
+        var result = await Invoke(["ud", "--help"], config: "");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("-am, --apply-metadata", result.Output);
+        Assert.Contains("-eml, --export-metadata-local", result.Output);
+        Assert.Contains("-cm, --concurrent-mux", result.Output);
+        Assert.Contains("【仅 ud】", result.Output);
+    }
+
+    [Fact]
+    public async Task LoginHelp_OmitsUpdateDownloadedOnlyOptions()
+    {
+        var result = await Invoke(["login", "--help"], config: "");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.DoesNotContain("-am, --apply-metadata", result.Output);
+        Assert.DoesNotContain("-eml, --export-metadata-local", result.Output);
+        Assert.DoesNotContain("-cm, --concurrent-mux", result.Output);
     }
 
     [Fact]
