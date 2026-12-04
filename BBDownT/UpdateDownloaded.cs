@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using BBDownT.Core;
+using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Logger;
 
@@ -216,6 +217,69 @@ internal static class UpdateDownloaded
     }
 
     /// <summary>
+    /// UGC 分区追更: 重新读一次合集, 把清单里还没有的视频补进本次任务。
+    /// 独占刷新(--danmaku-only/--metadata-only/--export-metadata)不发现新视频, 它们只处理已记载的产物。
+    /// 接口失败只告警, 已记录的来源照常追更。
+    /// </summary>
+    private static async Task DiscoverUgcAdditionsAsync(Targets targets, MyOption parent, List<BbdowntMetadata> found)
+    {
+        if (IsArtifactOnlyUpdate(parent)) return;
+
+        // 同一合集下的多个分区目录共用一次请求
+        var cache = new Dictionary<long, IReadOnlyList<UgcSectionRef>>();
+        foreach (var dir in targets.MetadataDirs)
+        {
+            var metadata = BbdowntMetadataReader.TryRead(dir);
+            if (metadata is null
+                || !string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var seed = metadata.Sources?
+                .FirstOrDefault(source => !string.IsNullOrWhiteSpace(source.Bvid))?.Bvid;
+            if (seed is null) continue;
+
+            IReadOnlyList<UgcSectionRef> sections;
+            if (metadata.SeriesId > 0 && cache.TryGetValue(metadata.SeriesId, out var cached))
+            {
+                sections = cached;
+            }
+            else
+            {
+                try
+                {
+                    sections = await UgcAdditions.FetchSectionsAsync(seed);
+                }
+                catch (Exception ex)
+                {
+                    LogWarn($"发现合集新增失败 {dir}: {ex.Message}");
+                    continue;
+                }
+                if (metadata.SeriesId > 0) cache[metadata.SeriesId] = sections;
+            }
+
+            var added = UgcAdditions.Discover(metadata, sections);
+            if (added.Count == 0) continue;
+
+            var preview = string.Join(", ", added.Take(5)
+                .Select(source => $"[P{source.GlobalIndex}]{source.LocalIndex} {source.Title}"));
+            Log($"分区 {metadata.Title ?? dir} 发现 {added.Count} 个新视频" +
+                (added.Count > 5 ? $": {preview} ..." : $": {preview}"));
+
+            foreach (var source in added)
+            {
+                found.Add(metadata with
+                {
+                    Url = source.Url,
+                    Pages = [],
+                    SelectPage = "ALL",
+                    GlobalIndex = source.GlobalIndex,
+                    LocalIndex = source.LocalIndex,
+                    Sources = null
+                });
+            }
+        }
+    }
+
+    /// <summary>
     /// 按目录记载的用法复原当初的命令行：记录里是全集就重放 -p ALL，记载过弹幕就重放 -dd，
     /// 用户显式给出的同名参数优先。
     /// </summary>
@@ -320,7 +384,8 @@ internal static class UpdateDownloaded
         var targets = ResolveTargets(scanDir);
 
         Log($"追更扫描根目录: {targets.ExecDir}");
-        var found = Scan(targets, parent);
+        var found = Scan(targets, parent).ToList();
+        await DiscoverUgcAdditionsAsync(targets, parent, found);
         if (found.Count == 0)
         {
             Log(parent.JsonOnly

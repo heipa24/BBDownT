@@ -679,6 +679,8 @@ UGC 模式的文件名由程序固定，不吃 `-M`/`-F` 模板，也忽略全�
 
 `ud` 命中 `kind: "partition"` 的目录时，把它当作多来源容器：逐个 `sources[]` 追更，文件名按 `globalIndex`/`localIndex` 重建 `[Px]y` 前缀，已下过的视频照常跳过。
 
+分区清单只记已下载过的来源，光靠它发现不了合集后来新增的视频，所以 `ud` 会先用清单里的 bvid 重读一次合集接口，按 `sectionId` 找到本分区，把清单里没有的视频补进本次任务（`--danmaku-only`/`--metadata-only`/`--export-metadata` 不触发这步，只处理已记载的产物）。新增视频按当前接口顺序编号；已有来源的 `globalIndex`/`localIndex` 不重排，它们对应磁盘上已经按老前缀命名的文件。追新视频请直接 `ud 合集目录` 或 `ud 分区目录`，也可以重跑 `-S`（已下的会跳过）。
+
 </details>
 
 <details>
