@@ -45,6 +45,24 @@ public class GuiCommandLineTests
     }
 
     [Fact]
+    public void Build_UsesShortAliasForSelectPage()
+    {
+        var request = new GuiRunRequest
+        {
+            Command = "download",
+            Url = "BV1xx411c7mD",
+            Options = new Dictionary<string, string?> { ["select-page"] = "ALL" }
+        };
+
+        var built = GuiCommandLine.Build(request, out var error);
+
+        Assert.Null(error);
+        Assert.NotNull(built);
+        Assert.Equal(["BV1xx411c7mD", "-p", "ALL"], built.Argv);
+        Assert.Equal("BBDownT BV1xx411c7mD -p ALL", built.Echo);
+    }
+
+    [Fact]
     public void Build_AggregatesPerPageTracksIntoSingleSelectionOptions()
     {
         var request = new GuiRunRequest
