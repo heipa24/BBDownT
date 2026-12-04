@@ -38,12 +38,12 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> SkipSubtitle = new(["--skip-subtitle"], "跳过字幕下载");
     private static readonly Option<bool> SkipCover = new(["--skip-cover"], "跳过封面下载");
     private static readonly Option<bool> MetadataOnly = new(["--metadata-only"], "输出文件已存在时仅更新其元数据(标题/描述/封面/章节/字幕)，不重新下载或重编码音视频流；会保留原文件已有的音频语言/字幕标题等标签，接口只返回试看片段时先校验原文件为完整正片再刷新(需要 ffprobe)");
-    private static readonly Option<bool> MetadataExport = new(["--export-metadata", "-em"], "已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)");
-    private static readonly Option<bool> MetadataExportLocal = new(["--export-metadata-local", "-eml"], "与 --export-metadata 产出同样的外挂元数据, 但一个字都不从接口取: 标题/简介/UP 主/发布时间取视频容器里已有的标签, 章节取文件里已有的, 封面与内嵌字幕用 ffmpeg 从流里抽成文件; 不登录、不联网、不读 bbdown.json, 任何来源的视频都能处理, 容器里没有的字段退回用文件名(需要 ffprobe 与 ffmpeg; 只处理 mp4 家族容器 .mp4/.m4a/.m4v, 因为只有它们能被 --apply-metadata 原样写回, 其余扩展名只告警跳过; 位图字幕(pgs/dvd/dvb)转 srt 需要 OCR, 有一条就整批字幕都不导, 写回时原字幕流会被逐字保留; 只与 update-downloaded 配合使用)");
-    private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用");
-    private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "同时运行的 ffmpeg 数量, 默认4, 取值1-16: --apply-metadata 写回与 --export-metadata-local 抽封面/字幕时都按它并发; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
-    private static readonly Option<string> ScratchDir = new(["--scratch-dir", "-sd"], "元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)");
-    private static readonly Option<bool> JsonOnly = new(["--json-only"], "仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
+    private static readonly Option<bool> MetadataExport = new(["--export-metadata", "-em"], "【ud 或单视频】已存在的成片只读文件头并把元数据(标题/描述/封面/章节/字幕/原文件流标签)写到视频外部: <文件名>.meta.json 加 <文件名>.meta/ 附属目录; 不重写视频、不下载媒体, 与 --apply-metadata 配合分两步替代 --metadata-only(需要 ffprobe; 章节与混流同源, 番剧无 view_points 时会读一次播放响应取片头片尾分段)");
+    private static readonly Option<bool> MetadataExportLocal = new(["--export-metadata-local", "-eml"], "【仅 ud】与 --export-metadata 产出同样的外挂元数据, 但一个字都不从接口取: 标题/简介/UP 主/发布时间取视频容器里已有的标签, 章节取文件里已有的, 封面与内嵌字幕用 ffmpeg 从流里抽成文件; 不登录、不联网、不读 bbdown.json, 任何来源的视频都能处理, 容器里没有的字段退回用文件名(需要 ffprobe 与 ffmpeg; 只处理 mp4 家族容器 .mp4/.m4a/.m4v, 因为只有它们能被 --apply-metadata 原样写回, 其余扩展名只告警跳过; 位图字幕(pgs/dvd/dvb)转 srt 需要 OCR, 有一条就整批字幕都不导, 写回时原字幕流会被逐字保留; 只与 update-downloaded 配合使用)");
+    private static readonly Option<bool> MetadataApply = new(["--apply-metadata", "-am"], "【仅 ud】不调网络、不为写回而读回原文件标签, 把 --export-metadata 导出的外挂元数据并发写回视频(-c copy 重新封装); 元数据已经一致的文件只读一次文件头就跳过, 写回成功或跳过的文件其 .meta.json 与 .meta/ 会被删除, 失败的原文件不动、外挂元数据保留, Ctrl+C 中断后重跑即从断点继续; 只与 update-downloaded 配合使用");
+    private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "【仅 ud】同时运行的 ffmpeg 数量, 默认4, 取值1-16: --apply-metadata 写回与 --export-metadata-local 抽封面/字幕时都按它并发; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
+    private static readonly Option<string> ScratchDir = new(["--scratch-dir", "-sd"], "【ud 或 --metadata-only】元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)");
+    private static readonly Option<bool> JsonOnly = new(["--json-only"], "【ud 或单视频】仅更新 bbdown.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；与 update-downloaded 配合可为旧目录补全新字段(无需大会员)，也可单独登记视频");
     private static readonly Option<bool> ForceHttp = new(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS(默认开启)");
     private static readonly Option<bool> DownloadDanmaku = new(["--download-danmaku", "-dd"], "下载弹幕");
     private static readonly Option<string> DownloadDanmakuFormats = new(["--download-danmaku-formats", "-ddf"], $"指定需下载的弹幕格式, 用逗号分隔, 可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, 默认: \"{string.Join(',', BBDownTDanmakuFormatInfo.AllFormatNames)}\"");
@@ -299,6 +299,65 @@ internal static class CommandLineInvoker
     /// </summary>
     public static IReadOnlyList<string> OptionAliases { get; } =
         AllOptions.SelectMany(option => option.Aliases).Distinct(StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// 解析结果是否只是"缺视频地址"。
+    /// 不匹配 System.CommandLine 的消息文本，只看结构：本次只有一条错误、错误挂在根命令上，
+    /// 且 <url> 一个 token 都没拿到。混进别的错误(如 `-q` 没给值)时交回通用分支完整列出。
+    /// 调用方先限定在根命令，ud/login 等子命令不会走到这里。
+    /// </summary>
+    internal static bool IsUrlMissing(ParseResult parseResult) =>
+        parseResult.Errors.Count == 1
+        && ReferenceEquals(parseResult.Errors[0].SymbolResult, parseResult.RootCommandResult)
+        && parseResult.FindResultFor(Url) is not { Tokens.Count: > 0 };
+
+    /// <summary>
+    /// 缺 &lt;url&gt; 时按用户实际给出的参数给出可复制的命令。
+    /// 根命令与 ud 子命令接受的参数不同，照着 --help 只抄参数就会落到这里。
+    /// </summary>
+    internal static IReadOnlyList<string> DescribeMissingUrlUsage(ParseResult parseResult)
+    {
+        var lines = new List<string>();
+        if (WasGiven(MetadataExport))
+        {
+            lines.Add("-em/--export-metadata 需要视频地址或 ud 子命令, 二选一:");
+            lines.Add("  BBDownT \"<视频地址>\" -em        只处理这个视频已存在的成片");
+            lines.Add("  BBDownT ud \"<目录>\" -em         按目录批量导出");
+        }
+        if (WasGiven(MetadataApply))
+        {
+            lines.Add("-am/--apply-metadata 只能配合 ud 子命令使用(按目录扫描, 不接受视频链接):");
+            lines.Add("  BBDownT ud \"<目录>\" -am");
+        }
+        if (WasGiven(MetadataExportLocal))
+        {
+            lines.Add("-eml/--export-metadata-local 只能配合 ud 子命令使用(按目录树扫描视频文件):");
+            lines.Add("  BBDownT ud \"<目录>\" -eml");
+        }
+        if (WasGiven(ConcurrentMux))
+        {
+            lines.Add("-cm/--concurrent-mux 只影响 ud 的 -am 与 -eml 并发, 请与它们一起给:");
+            lines.Add("  BBDownT ud \"<目录>\" -am -cm 4");
+        }
+        if (WasGiven(ScratchDir))
+        {
+            lines.Add("-sd/--scratch-dir 要配合 --metadata-only 或 ud 的 -am 使用:");
+            lines.Add("  BBDownT \"<视频地址>\" --metadata-only -sd \"<暂存目录>\"");
+            lines.Add("  BBDownT ud \"<目录>\" -am -sd \"<暂存目录>\"");
+        }
+        if (WasGiven(JsonOnly))
+        {
+            lines.Add("--json-only 需要视频地址或 ud 子命令:");
+            lines.Add("  BBDownT \"<视频地址>\" --json-only");
+            lines.Add("  BBDownT ud \"<目录>\" --json-only");
+        }
+        lines.Add("  下载单个视频:      BBDownT <url> [选项]");
+        lines.Add("  追更/批量处理目录:  BBDownT ud <目录> [选项]");
+
+        bool WasGiven(Option option) => parseResult.FindResultFor(option) is { IsImplicit: false };
+
+        return lines;
+    }
 
     public static RootCommand GetRootCommand(Func<MyOption, Task> action)
     {

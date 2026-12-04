@@ -288,6 +288,65 @@ public class CommandLineEntryTests
     }
 
     [Fact]
+    public async Task MissingUrl_WithExportMetadata_PrintsBothInvocations()
+    {
+        var result = await Invoke(["-em"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("缺少要下载的视频地址 <url>", result.Error);
+        Assert.Contains("BBDownT ud", result.Error);
+        Assert.Contains("BBDownT \"<视频地址>\" -em", result.Error);
+        Assert.DoesNotContain("Required argument missing", result.Error);
+    }
+
+    [Fact]
+    public async Task MissingUrl_WithApplyMetadata_PointsToUd()
+    {
+        var result = await Invoke(["-am"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("-am/--apply-metadata 只能配合 ud 子命令使用", result.Error);
+        Assert.Contains("BBDownT ud \"<目录>\" -am", result.Error);
+        Assert.DoesNotContain("Required argument missing", result.Error);
+    }
+
+    [Fact]
+    public async Task MissingUrl_WithoutArguments_PrintsUsageSummary()
+    {
+        var result = await Invoke([]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.DownloadCalls);
+        Assert.Contains("BBDownT <url> [选项]", result.Error);
+        Assert.Contains("BBDownT ud <目录> [选项]", result.Error);
+        Assert.DoesNotContain("Required argument missing", result.Error);
+    }
+
+    [Fact]
+    public async Task RootHelp_MarksSubcommandOnlyOptions()
+    {
+        var result = await Invoke(["--help"], config: "");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("【仅 ud】", result.Output);
+        Assert.Contains("【ud 或单视频】", result.Output);
+        Assert.Contains("【ud 或 --metadata-only】", result.Output);
+        Assert.Contains("带【仅 ud】标记的参数只能跟在 ud 后面使用", result.Output);
+    }
+
+    [Fact]
+    public async Task UpdateDownloadedHelp_DoesNotAskForUrl()
+    {
+        var result = await Invoke(["ud", "--help"], config: "");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("update-downloaded [<dir>] [options]", result.Output);
+        Assert.DoesNotContain("<url>", result.Output);
+    }
+
+    [Fact]
     public async Task UpdateWorkerArgument_IsNotRegisteredAsAnOption()
     {
         var result = await Invoke(["--help"], config: "");

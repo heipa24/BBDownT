@@ -184,11 +184,15 @@ partial class Program
         rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand(
             (option, dir) => RunWithFailureReportingAsync(
                 () => UpdateDownloaded.RunAsync(option, dir, child => ExecuteWorkAsync(child)))));
-        rootCommand.Description = "BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.";
+        rootCommand.Description = "BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件."
+            + Environment.NewLine + "下载单个视频: BBDownT <url> [选项]"
+            + Environment.NewLine + "追更/批量处理已下载目录: BBDownT ud <目录> [选项]"
+            + Environment.NewLine + "带【仅 ud】标记的参数只能跟在 ud 后面使用.";
         rootCommand.TreatUnmatchedTokensAsErrors = true;
 
         var parser = new CommandLineBuilder(rootCommand)
             .UseDefaults()
+            .UseHelpBuilder(context => CommandLineHelp.Create(context))
             .EnablePosixBundling(false)
             .UseExceptionHandler((ex, context) =>
             {
@@ -261,10 +265,24 @@ partial class Program
         //显式抛出异常
         if (commandLineResult.Errors.Any())
         {
+            // 照着 --help 只抄参数(如 `bbdownt -em`)时, System.CommandLine 只会说
+            // "Required argument missing for command: 'BBDownT'."，既不指路也看不出该用 ud。
+            if (commandLineResult.CommandResult.Command == rootCommand
+                && CommandLineInvoker.IsUrlMissing(commandLineResult))
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.Error.WriteLine("缺少要下载的视频地址 <url>。");
+                Console.ResetColor();
+                foreach (var line in CommandLineInvoker.DescribeMissingUrlUsage(commandLineResult))
+                    Console.Error.WriteLine(line);
+                Console.Error.WriteLine("完整参数见 BBDownT --help, ud 子命令见 BBDownT ud --help");
+                return 1;
+            }
             Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine(commandLineResult.Errors.First().Message);
+            foreach (var error in commandLineResult.Errors)
+                Console.Error.WriteLine(error.Message);
             Console.ResetColor();
-            Console.Error.WriteLine($"请使用 BBDownT --help 查看帮助");
+            Console.Error.WriteLine("完整参数见 BBDownT --help, ud 子命令见 BBDownT ud --help");
             return 1;
         }
 

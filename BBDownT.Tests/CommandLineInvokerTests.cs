@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Linq;
 
 namespace BBDownT.Tests;
 
@@ -77,6 +78,20 @@ public class CommandLineInvokerTests
         var command = CommandLineInvoker.GetUpdateDownloadedCommand((option, dir) => Task.CompletedTask);
 
         Assert.True(command.HasAlias("ud"));
+    }
+
+    [Fact]
+    public void BuildUsageLine_ForUpdateDownloaded_DoesNotIncludeRootUrlArgument()
+    {
+        var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+        rootCommand.AddCommand(CommandLineInvoker.GetUpdateDownloadedCommand((_, _) => Task.CompletedTask));
+        var updateDownloaded = rootCommand.Subcommands.Single(command => command.HasAlias("ud"));
+
+        var usage = CommandLineHelp.BuildUsageLine(updateDownloaded);
+
+        Assert.EndsWith(" update-downloaded [<dir>] [options]", usage);
+        Assert.DoesNotContain("<url>", usage);
+        Assert.EndsWith("<url> [command] [options]", CommandLineHelp.BuildUsageLine(rootCommand));
     }
 
     [Fact]
