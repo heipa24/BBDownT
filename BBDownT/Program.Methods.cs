@@ -118,8 +118,6 @@ internal partial class Program
                 File.Exists(assPath) ? baseName + ".ass" : null,
                 File.Exists(protoPath) ? baseName + ".proto" : null);
             UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update], seasonId, showSeasonType);
-            // 分流目录({原名}_{season_id})补显示名; 普通目录在这里零副作用
-            BangumiDisplayNameFile.Ensure(dir, title, sourceId);
         }
         catch
         {

@@ -91,8 +91,7 @@ internal sealed record ResolverDependencies(IDirectoryProbe Probe, Func<string, 
 /// 规则:
 ///   - 下载电影时若同名目录里是非电影作品, 电影改存 "原名1";
 ///   - 下载非电影作品时若同名目录里是电影, 先把该目录改名 "原名1", 新内容仍写 "原名";
-///   - 两边是同一大类但不是同一部(season_id 不同)时, 后来者写 "原名_{season_id}",
-///     由 BangumiDisplayNameFile 用 desktop.ini 让资源管理器仍显示 "原名";
+///   - 两边是同一大类但不是同一部(season_id 不同)时, 后来者写 "原名(1)" "原名(2)" 顺延;
 ///   - 判不出身份时不动目录, 避免把同一部作品拆成两个。
 /// 只对目录名正好等于清洗后 title 的主正片生效, 自定义 --file-pattern 与 sectionTitle 分P不参与。
 /// </summary>
@@ -100,6 +99,9 @@ internal static class BangumiOutputDirectoryResolver
 {
     /// <summary>单文件时长达到这个值才算电影; 只用于没有 bbdown.json 可反查时的兜底。</summary>
     internal static readonly TimeSpan MovieDurationThreshold = TimeSpan.FromMinutes(60);
+
+    /// <summary>同名顺延目录最多找到 "原名(99)", 再往后视为无解, 告警后按原名继续。</summary>
+    private const int MaxOrdinalIndex = 99;
 
     private static readonly Regex BangumiPathId = new(@"/(?<kind>ss|ep)(?<id>\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -157,22 +159,23 @@ internal static class BangumiOutputDirectoryResolver
         var existing = Detect(dir, dependencies);
         if (existing.Kind == BbContentKind.Unknown) return dir;
 
-        // 同类型: 电影之间也按 season_id 拆(狮子王 1994 / 2019 这种重拍片), 非电影同理
-        if (existing.Kind == current) return DifferentWorkDirectory(dir, existing, currentSeasonId);
+        // 同类型: 电影之间也按作品身份拆(狮子王 1994 / 2019 这种重拍片), 非电影同理
+        if (existing.Kind == current) return DifferentWorkDirectory(dir, existing, currentSeasonId, dependencies);
 
         return current == BbContentKind.Movie
             ? MovieElsewhere(dir, currentSeasonId, dependencies)
             : OtherElsewhere(dir, existing, currentSeasonId, allowRename, dependencies);
     }
 
-    /// <summary>同名目录也是同一大类: 是同一部就继续写, 不是同一部就退到 "原名_{season_id}"。</summary>
-    private static string DifferentWorkDirectory(string dir, DirInfo existing, long currentSeasonId)
+    /// <summary>同名目录也是同一大类: 是同一部就继续写, 不是同一部就顺延到 "原名(1)" "原名(2)"。</summary>
+    private static string DifferentWorkDirectory(string dir, DirInfo existing, long currentSeasonId,
+        ResolverDependencies dependencies)
     {
         if (!IsDifferentWork(existing.SeasonId, currentSeasonId)) return dir;
-        return SuffixedDirectory(dir, currentSeasonId, existing.SeasonId);
+        return OrdinalDirectory(dir, currentSeasonId, dependencies);
     }
 
-    /// <summary>本次是电影、同名目录是非电影: 电影让位到 "原名1"; 那里已被别的电影占了就退到 "原名_{season_id}"。</summary>
+    /// <summary>本次是电影、同名目录是非电影: 电影让位到 "原名1"; 那里已被别的电影占了就顺延到 "原名(1)"。</summary>
     private static string MovieElsewhere(string dir, long currentSeasonId, ResolverDependencies dependencies)
     {
         var alternate = dir + "1";
@@ -183,15 +186,15 @@ internal static class BangumiOutputDirectoryResolver
         }
 
         var alternateInfo = Detect(alternate, dependencies);
-        // "原名1" 里若是另一部电影(重拍片/续作), 照样要按 season_id 分开, 不能直接混写
+        // "原名1" 里若是另一部电影(重拍片/续作), 照样要按作品身份分开, 不能直接混写
         if (alternateInfo.Kind == BbContentKind.Movie)
         {
             if (IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
-                return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+                return OrdinalDirectory(dir, currentSeasonId, dependencies);
             return alternate;
         }
         if (alternateInfo.Kind == BbContentKind.Other && IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
-            return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+            return OrdinalDirectory(dir, currentSeasonId, dependencies);
 
         LogWarn($"“{Path.GetFileName(alternate)}” 已被其他内容占用, 先不处理; 本次电影仍写入 “{Path.GetFileName(dir)}”");
         return dir;
@@ -226,27 +229,21 @@ internal static class BangumiOutputDirectoryResolver
         if (alternateInfo.Kind == BbContentKind.Other)
         {
             if (IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
-                return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+                return OrdinalDirectory(dir, currentSeasonId, dependencies);
             return alternate;
         }
 
-        // "原名1" 里也是电影: 说明两部同名电影已经先分过流, 把原名下这部挪到它自己的 season 名, 本次内容占原名
+        // "原名1" 里也是电影: 说明同名电影已经先分过流, 把原名下这部挪到顺延名, 本次内容占原名
         if (alternateInfo.Kind == BbContentKind.Movie && existing.SeasonId > 0)
         {
             if (!allowRename) return dir;
-            var retired = dir + "_" + existing.SeasonId;
-            if (dependencies.Probe.DirectoryExists(retired))
-            {
-                LogWarn($"“{Path.GetFileName(retired)}” 已存在, 先不处理; 本次内容仍写入 “{Path.GetFileName(dir)}”");
-                return dir;
-            }
+            var retired = OrdinalDirectory(dir, existing.SeasonId, dependencies);
+            if (string.Equals(retired, dir, StringComparison.Ordinal)) return dir;
             try
             {
                 dependencies.Probe.MoveDirectory(dir, retired);
                 KindCache.TryRemove(dir, out _);
                 KindCache[retired] = existing;
-                // 挪过去的目录也要在资源管理器里显示原名
-                BangumiDisplayNameFile.Ensure(retired, Path.GetFileName(dir), null);
                 Log($"“{Path.GetFileName(dir)}” 已存放电影, 目录改名为 “{Path.GetFileName(retired)}”, 本次内容继续写入 “{Path.GetFileName(dir)}”");
                 return dir;
             }
@@ -261,12 +258,30 @@ internal static class BangumiOutputDirectoryResolver
         return dir;
     }
 
-    private static string SuffixedDirectory(string dir, long currentSeasonId, long otherSeasonId)
+    /// <summary>
+    /// "原名" 已被另一部作品占用时, 按 "原名(1)" "原名(2)" 顺延取第一个空位。
+    /// 顺延目录里若已经是同一部作品(season_id 相同)则直接复用, 反复下载不会越排越多。
+    /// 判不出身份的目录一律当作已占用, 宁可多排一位也不混写。
+    /// </summary>
+    private static string OrdinalDirectory(string dir, long currentSeasonId, ResolverDependencies dependencies)
     {
-        var suffixed = dir + "_" + currentSeasonId;
-        LogWarn($"“{Path.GetFileName(dir)}” 里是另一部同名作品(season {otherSeasonId}), " +
-                $"本次保存到 “{Path.GetFileName(suffixed)}”, 资源管理器里仍显示为 “{Path.GetFileName(dir)}”");
-        return suffixed;
+        var name = Path.GetFileName(dir);
+        for (var index = 1; index <= MaxOrdinalIndex; index++)
+        {
+            var candidate = $"{dir}({index})";
+            if (!dependencies.Probe.DirectoryExists(candidate))
+            {
+                Log($"“{name}” 已存放另一部同名作品, 本次保存到 “{name}({index})”");
+                return candidate;
+            }
+
+            var info = Detect(candidate, dependencies);
+            if (info.Kind != BbContentKind.Unknown && currentSeasonId > 0 && info.SeasonId == currentSeasonId)
+                return candidate;
+        }
+
+        LogWarn($"“{name}” 已排到 ({MaxOrdinalIndex}) 仍没有空位, 先不处理; 本次内容仍写入 “{name}”");
+        return dir;
     }
 
     // 只有两边都能证明自己是哪一部、而且确实不是同一部时才算冲突
