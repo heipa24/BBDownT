@@ -62,6 +62,11 @@ internal class MyOption
     /// 不来自命令行, 故 internal 不进 API JSON。
     /// </summary>
     internal string? BbdownJsonDir { get; set; }
+    /// <summary>
+    /// UGC 合集分区子任务的元数据上下文: 非空时元数据合并进分区目录的 sources[],
+    /// 而不是写普通 bbdown.json。internal: 同 BbdownJsonDir, 不该成为 HTTP 任务可设置的字段。
+    /// </summary>
+    internal PartitionContext? Partition { get; set; }
     public bool ForceHttp { get; set; } = true;
     public bool DownloadDanmaku { get; set; } = false;
     public string? DownloadDanmakuFormats { get; set; }
@@ -162,6 +167,7 @@ internal class MyOption
         copy.UpdateRecordedPages = null;
         copy.UpdateRecordedFiles = null;
         copy.BbdownJsonDir = null;
+        copy.Partition = null;
         // 系列选择不随批量复制扩散: 子任务自己就是一季, 再带 -S 会递归展开
         copy.SelectSeries = null;
         copy.SelectSeriesSpecified = false;

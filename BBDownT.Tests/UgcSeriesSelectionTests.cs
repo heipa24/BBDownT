@@ -1,0 +1,122 @@
+using BBDownT.Core.Entity;
+
+namespace BBDownT.Tests;
+
+public class UgcSeriesSelectionTests
+{
+    private static UgcEpisodeRef Episode(string bvid, string title, int pages = 1) =>
+        new(bvid, 0, title, pages);
+
+    private static UgcSectionRef Section(long id, string title, params UgcEpisodeRef[] episodes) =>
+        new(id, title, episodes);
+
+    private static VInfo Info(params UgcSectionRef[] sections) => new()
+    {
+        Title = "测试视频",
+        Desc = "",
+        Pic = "",
+        PubTime = 0,
+        PagesInfo = [],
+        UgcSeasonId = 1533671,
+        UgcSeasonTitle = "高中数学大合集",
+        UgcSections = sections,
+    };
+
+    private static VInfo Sample() => Info(
+        Section(10, "函数", Episode("BV1", "a"), Episode("BV2", "b"), Episode("BV3", "c")),
+        Section(20, "导数", Episode("BV4", "d"), Episode("BV5", "e")),
+        Section(30, "数列", Episode("BV6", "f")));
+
+    [Fact]
+    public void Match_All_KeepsOrderAndGlobalIndex()
+    {
+        var targets = UgcSeriesSelection.Match(Sample(), true, []);
+
+        Assert.Equal(new[] { "函数", "导数", "数列" }, targets.Select(t => t.Section.Title));
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6 }, targets.SelectMany(t => t.Videos).Select(v => v.GlobalIndex));
+        Assert.Equal(new[] { 1, 2, 3, 1, 2, 1 }, targets.SelectMany(t => t.Videos).Select(v => v.LocalIndex));
+    }
+
+    [Fact]
+    public void Match_PicksSectionAndLocalRange()
+    {
+        var (all, picks) = SeriesSelectionParser.Parse("导数=2");
+        var targets = UgcSeriesSelection.Match(Sample(), all, picks);
+
+        var section = Assert.Single(targets);
+        Assert.Equal("导数", section.Section.Title);
+        var video = Assert.Single(section.Videos);
+        Assert.Equal("BV5", video.Episode.Bvid);
+        Assert.Equal(5, video.GlobalIndex);
+        Assert.Equal(2, video.LocalIndex);
+    }
+
+    [Fact]
+    public void Match_SectionName_IsCaseInsensitiveAndTrimmed()
+    {
+        var (all, picks) = SeriesSelectionParser.Parse("  函数  ");
+        var targets = UgcSeriesSelection.Match(Sample(), all, picks);
+
+        Assert.Equal("函数", Assert.Single(targets).Section.Title);
+        Assert.Equal(3, targets[0].Videos.Count);
+    }
+
+    [Fact]
+    public void Match_UnknownSection_ListsCandidates()
+    {
+        var (all, picks) = SeriesSelectionParser.Parse("概率");
+
+        var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(Sample(), all, picks));
+        Assert.Contains("函数", error.Message);
+        Assert.Contains("导数", error.Message);
+        Assert.Contains("-S ALL", error.Message);
+    }
+
+    [Fact]
+    public void Match_DuplicateSection_Throws()
+    {
+        // 解析器本身会拦掉同名项, 这里直接构造 picks 验证匹配层的兜底
+        SeriesPick[] picks = [new("函数", null), new("函数", null)];
+
+        var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(Sample(), false, picks));
+        Assert.Contains("重复指定", error.Message);
+    }
+
+    [Fact]
+    public void Match_DuplicateDirectoryNames_GetSectionIdSuffix()
+    {
+        // 分区标题在同一个合集里通常唯一, 但清理后可能撞名(全角/半角、结尾点等)
+        var info = Info(
+            Section(10, "函数", Episode("BV1", "a")),
+            Section(20, "函数.", Episode("BV2", "b")));
+
+        var targets = UgcSeriesSelection.Match(info, true, []);
+
+        Assert.Equal(new[] { "函数", "函数_20" }, targets.Select(t => t.DirectoryName));
+    }
+
+    [Fact]
+    public void Match_NoSections_Throws()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => UgcSeriesSelection.Match(Info(), true, []));
+        Assert.Contains("不属于任何 UGC 合集", error.Message);
+    }
+
+    [Fact]
+    public void Match_SingleUntitledSection_Rejects()
+    {
+        var info = Info(Section(10, "", Episode("BV1", "a"), Episode("BV2", "b")));
+
+        var error = Assert.Throws<InvalidOperationException>(() => UgcSeriesSelection.Match(info, true, []));
+        Assert.Contains("没有分区", error.Message);
+    }
+
+    [Fact]
+    public void Match_LocalRangeOutOfBounds_Throws()
+    {
+        var (all, picks) = SeriesSelectionParser.Parse("数列=2");
+
+        var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(Sample(), all, picks));
+        Assert.Contains("超出该分区视频数(1)", error.Message);
+    }
+}

@@ -23,7 +23,17 @@ internal static class SeriesBatchDownload
     {
         // 课程也把 IsBangumi/IsCheese 同时置真, 因此不能靠 IsCheese 区分;
         // 只有 PGC 系列接口才会返回 series_title 与 seasons[]。
-        if (!info.IsBangumi || info.Seasons.Count == 0 || string.IsNullOrWhiteSpace(info.SeriesTitle))
+        if (!info.IsBangumi)
+        {
+            if (info.UgcSections.Count > 0 && info.UgcSeasonId > 0)
+            {
+                await RunUgcAsync(parent, info, relatedTask);
+                return;
+            }
+            throw new InvalidOperationException(
+                "该输入不属于任何 PGC 系列, 也不属于带分区的 UGC 合集(普通投稿), 无法使用 -S/--select-series");
+        }
+        if (info.Seasons.Count == 0 || string.IsNullOrWhiteSpace(info.SeriesTitle))
             throw new InvalidOperationException("该输入不属于任何 PGC 系列(番剧/电影/国创), 无法使用 -S/--select-series");
 
         var seriesTitle = info.SeriesTitle.Trim();
@@ -139,6 +149,133 @@ internal static class SeriesBatchDownload
             $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
         if (failed > 0)
             throw new InvalidOperationException($"系列下载完成, 其中 {failed}/{targets.Count} 季失败; 详情见前面的失败记录");
+    }
+
+    /// <summary>
+    /// UGC 合集: 分区 = 季, 分区内每个视频是独立投稿。命名与目录由 UgcSeriesPlan 固定,
+    /// 模板与 -p 在这里被忽略; 元数据合并进分区目录的 sources[]。
+    /// </summary>
+    private static async Task RunUgcAsync(MyOption parent, VInfo info, DownloadTask? relatedTask)
+    {
+        var seriesTitle = string.IsNullOrWhiteSpace(info.UgcSeasonTitle)
+            ? $"ugc_{info.UgcSeasonId}"
+            : info.UgcSeasonTitle.Trim();
+
+        if (!string.IsNullOrEmpty(parent.FilePattern) || !string.IsNullOrEmpty(parent.MultiFilePattern))
+            LogWarn("UGC 合集模式使用固定文件名([P全集序号]分区内序号 标题), 已忽略 -F/-M");
+        if (parent.SelectPageSpecified)
+            LogWarn("UGC 合集模式忽略 -p: 分区内选集由 -S 的 \"分区名=选集\" 指定, 每个视频内部的分P全部下载");
+
+        var (all, picks) = SeriesSelectionParser.Parse(parent.SelectSeries);
+        var sections = UgcSeriesSelection.Match(info, all, picks);
+        var total = sections.Sum(section => section.Videos.Count);
+        Log($"合集: {seriesTitle} (ugc {info.UgcSeasonId}), 接口共 {info.UgcSections.Count} 个分区, " +
+            $"本次选择 {sections.Count} 个分区 / {total} 个视频");
+
+        var workDir = Path.GetFullPath(Environment.CurrentDirectory);
+        var seriesDir = SeriesOutputPlan.FindExistingSeriesDirectory(workDir, info.UgcSeasonId, seriesTitle, "ugc")
+                        ?? Path.Combine(workDir, SeriesOutputPlan.Clean(seriesTitle));
+        Log($"合集目录: {seriesDir}");
+
+        if (parent.OnlyShowInfo)
+        {
+            foreach (var section in sections)
+            {
+                Log($"  分区 {section.Section.SectionId} “{section.Section.Title}” {section.Videos.Count} 个视频 -> {section.DirectoryName}");
+                foreach (var video in section.Videos)
+                    Log($"    [P{video.GlobalIndex}]{video.LocalIndex} {video.Episode.Title} " +
+                        $"({video.Episode.Bvid}, {video.Episode.PageCount}P)");
+            }
+            return;
+        }
+
+        try
+        {
+            var seasonRefs = info.UgcSections
+                .Select(section => new PgcSeasonRef(section.SectionId, section.Title, 0))
+                .ToList();
+            SeriesMetadata.Initialize(seriesDir, info.UgcSeasonId, seriesTitle, parent.Url,
+                seasonRefs, new Dictionary<long, string>(), "ugc");
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"写系列 bbdown.json 失败: {ex.Message}; 不影响媒体下载");
+        }
+
+        var failed = 0;
+        var done = 0;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            for (var index = 0; index < sections.Count; index++)
+            {
+                CallCancel.Token.ThrowIfCancellationRequested();
+                if (index > 0 && parent.DelayPerVideo > 0)
+                    await Task.Delay(checked(parent.DelayPerVideo * 1000), CallCancel.Token);
+
+                var section = sections[index];
+                var sectionDir = Path.Combine(seriesDir, section.DirectoryName);
+                Directory.CreateDirectory(sectionDir);
+                Log($"分区 {index + 1}/{sections.Count}: {section.Section.Title} (section {section.Section.SectionId}), " +
+                    $"{section.Videos.Count} 个视频");
+
+                var failedVideos = 0;
+                foreach (var video in section.Videos)
+                {
+                    CallCancel.Token.ThrowIfCancellationRequested();
+                    Log($"  [P{video.GlobalIndex}]{video.LocalIndex} {video.Episode.Title} ({video.Episode.Bvid})");
+                    var child = BuildUgcChild(parent, video, section, sectionDir, info, seriesTitle);
+                    try
+                    {
+                        await Program.ExecuteWorkAsync(child, relatedTask, batchEntry: true);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception failure)
+                    {
+                        failedVideos++;
+                        failed++;
+                        LogError($"视频下载失败 [P{video.GlobalIndex}]{video.LocalIndex} {video.Episode.Title}: " +
+                                 (Config.DEBUG_LOG ? failure.ToString() : failure.Message));
+                    }
+                }
+
+                done++;
+                var state = failedVideos == 0 ? SeriesMetadata.StateDone : SeriesMetadata.StateFailed;
+                SeriesMetadata.UpdateSeason(seriesDir, section.Section.SectionId, state, section.DirectoryName,
+                    null, section.Videos.Count);
+                if (failedVideos > 0)
+                    LogWarn($"分区 {section.Section.Title} 有 {failedVideos}/{section.Videos.Count} 个视频失败");
+            }
+        }
+        catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
+        {
+            Log($"已中断: 完成 {done}/{sections.Count} 个分区; 重跑同一条 -S 命令即从断点继续(已下载的文件会跳过)");
+            throw;
+        }
+
+        Log($"合集下载完成: 共 {sections.Count} 个分区 / {total} 个视频, 失败 {failed} 个, " +
+            $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
+        if (failed > 0)
+            throw new InvalidOperationException($"合集下载完成, 其中 {failed}/{total} 个视频失败; 详情见前面的失败记录");
+    }
+
+    private static MyOption BuildUgcChild(MyOption parent, UgcVideoTarget video, UgcSectionTarget section,
+        string sectionDir, VInfo info, string seriesTitle)
+    {
+        var child = parent.ForBatchVideo(video.Episode.Bvid, sectionDir);
+        child.FilePattern = UgcSeriesPlan.SinglePagePattern(video.GlobalIndex, video.LocalIndex);
+        child.MultiFilePattern = UgcSeriesPlan.MultiPagePattern(video.GlobalIndex, video.LocalIndex);
+        child.SelectPage = "ALL";
+        child.SelectPageSpecified = true;
+        child.SelectSeries = null;
+        child.SelectSeriesSpecified = false;
+        child.BbdownJsonDir = sectionDir;
+        child.Partition = new PartitionContext(sectionDir, section.Section.SectionId, section.Section.Title,
+            info.UgcSeasonId, seriesTitle, parent.Url, video.GlobalIndex, video.LocalIndex);
+        return child;
     }
 
     /// <summary>

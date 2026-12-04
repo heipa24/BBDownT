@@ -114,6 +114,8 @@ public partial class NormalInfoFetcher : IFetcher
         }
         catch { }
 
+        var (ugcSeasonId, ugcSeasonTitle, ugcSections) = ReadUgcSeason(data);
+
         var info = new VInfo
         {
             Title = title.Trim(),
@@ -122,10 +124,64 @@ public partial class NormalInfoFetcher : IFetcher
             PubTime = pubTime,
             PagesInfo = pagesInfo,
             IsBangumi = bangumi,
-            IsSteinGate = isSteinGate == 1
+            IsSteinGate = isSteinGate == 1,
+            UgcSeasonId = ugcSeasonId,
+            UgcSeasonTitle = ugcSeasonTitle,
+            UgcSections = ugcSections
         };
 
         return info;
+    }
+
+    /// <summary>
+    /// 读普通投稿所属的 UGC 合集。view 接口的 ugc_season.sections 会一次给出全部分区与视频,
+    /// 足够替代额外的合集列表请求; 字段缺失时按"不属于合集"处理。
+    /// </summary>
+    internal static (long Id, string? Title, IReadOnlyList<UgcSectionRef> Sections) ReadUgcSeason(JsonElement data)
+    {
+        if (!data.TryGetProperty("ugc_season", out var season) || season.ValueKind != JsonValueKind.Object)
+            return (0, null, []);
+
+        var id = season.TryGetProperty("id", out var idNode) && idNode.ValueKind == JsonValueKind.Number
+            && idNode.TryGetInt64(out var parsedId) ? parsedId : 0;
+        var title = season.TryGetProperty("title", out var titleNode) && titleNode.ValueKind == JsonValueKind.String
+            ? titleNode.GetString()?.Trim() : null;
+
+        var sections = new List<UgcSectionRef>();
+        if (season.TryGetProperty("sections", out var sectionArray) && sectionArray.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var section in sectionArray.EnumerateArray())
+            {
+                if (section.ValueKind != JsonValueKind.Object) continue;
+                var sectionId = section.TryGetProperty("id", out var sid) && sid.ValueKind == JsonValueKind.Number
+                    && sid.TryGetInt64(out var parsedSid) ? parsedSid : 0;
+                var sectionTitle = section.TryGetProperty("title", out var st) && st.ValueKind == JsonValueKind.String
+                    ? st.GetString()?.Trim() ?? "" : "";
+
+                var episodes = new List<UgcEpisodeRef>();
+                if (section.TryGetProperty("episodes", out var episodeArray) && episodeArray.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var episode in episodeArray.EnumerateArray())
+                    {
+                        if (episode.ValueKind != JsonValueKind.Object) continue;
+                        var bvid = episode.TryGetProperty("bvid", out var bv) && bv.ValueKind == JsonValueKind.String
+                            ? bv.GetString()?.Trim() ?? "" : "";
+                        if (bvid.Length == 0) continue;
+                        var aid = episode.TryGetProperty("aid", out var aidNode) && aidNode.ValueKind == JsonValueKind.Number
+                            && aidNode.TryGetInt64(out var parsedAid) ? parsedAid : 0;
+                        var episodeTitle = episode.TryGetProperty("title", out var et) && et.ValueKind == JsonValueKind.String
+                            ? et.GetString()?.Trim() ?? "" : "";
+                        var pageCount = episode.TryGetProperty("pages", out var pages) && pages.ValueKind == JsonValueKind.Array
+                            ? pages.GetArrayLength() : 1;
+                        episodes.Add(new UgcEpisodeRef(bvid, aid, episodeTitle.Length == 0 ? bvid : episodeTitle, Math.Max(1, pageCount)));
+                    }
+                }
+
+                sections.Add(new UgcSectionRef(sectionId, sectionTitle, episodes));
+            }
+        }
+
+        return (id, title, sections);
     }
 
     [GeneratedRegex("ep(\\d+)")]

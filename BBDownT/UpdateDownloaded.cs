@@ -73,6 +73,10 @@ internal static class UpdateDownloaded
 
         if (File.Exists(Path.Combine(target.FullName, BbdownMetadataReader.FileName)))
         {
+            // 分区清单: 一个目录里多个视频平铺, 成品就在本目录, 按来源逐个追更
+            if (IsPartitionDirectory(target.FullName))
+                return new Targets(target.FullName, new[] { target.FullName });
+
             // 系列清单也叫 bbdown.json, 但记的是一个系列而不是一部番剧:
             // 对它执行 ud 应当逐季追更, 因此按"仓库根"枚举其下的季目录。
             if (IsSeriesDirectory(target.FullName))
@@ -103,6 +107,10 @@ internal static class UpdateDownloaded
     internal static bool IsSeriesDirectory(string dir) =>
         BbdownMetadataReader.TryRead(dir) is { } metadata
         && string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsPartitionDirectory(string dir) =>
+        BbdownMetadataReader.TryRead(dir) is { } metadata
+        && string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 目录入选条件。刷新/迁移模式的作用范围本来就是 bbdown.json 记过的内容, 单分P目录一样要处理;
@@ -164,6 +172,33 @@ internal static class UpdateDownloaded
                 Log($"跳过 {dir}: 系列清单本身没有单一来源, 已按其下的季目录展开");
                 continue;
             }
+            if (string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+            {
+                if (metadata.Sources is not { Count: > 0 })
+                {
+                    LogWarn($"跳过 {dir}: 分区清单里没有任何视频来源");
+                    continue;
+                }
+                foreach (var source in metadata.Sources)
+                {
+                    var url = !string.IsNullOrWhiteSpace(source.Url)
+                        ? source.Url
+                        : $"https://www.bilibili.com/video/{source.Bvid}/";
+                    if (string.IsNullOrWhiteSpace(source.Url) && string.IsNullOrWhiteSpace(source.Bvid)) continue;
+                    var item = metadata with
+                    {
+                        Url = url,
+                        Pages = source.Pages,
+                        SelectPage = "ALL",
+                        GlobalIndex = source.GlobalIndex,
+                        LocalIndex = source.LocalIndex,
+                        Sources = null
+                    };
+                    if (!IsEligibleDirectory(item, parent)) continue;
+                    found.Add(item);
+                }
+                continue;
+            }
             if (!IsEligibleDirectory(metadata, parent))
             {
                 if (IsArtifactOnlyUpdate(parent))
@@ -187,6 +222,31 @@ internal static class UpdateDownloaded
     internal static MyOption BuildChild(MyOption parent, BbdownMetadata metadata, string execDir)
     {
         var child = parent.ForBatchVideo(metadata.Url, execDir);
+
+        // 分区清单的一个来源: 文件名前缀与 json 都在分区目录里, 不能套普通目录的模板/父目录逻辑
+        if (string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+        {
+            child.SelectPage = "ALL";
+            child.SelectPageSpecified = true;
+            child.WorkDir = metadata.Dir;
+            child.BbdownJsonDir = metadata.Dir;
+            if (metadata.GlobalIndex > 0 && metadata.LocalIndex > 0)
+            {
+                child.FilePattern = UgcSeriesPlan.SinglePagePattern(metadata.GlobalIndex, metadata.LocalIndex);
+                child.MultiFilePattern = UgcSeriesPlan.MultiPagePattern(metadata.GlobalIndex, metadata.LocalIndex);
+            }
+            child.Partition = new PartitionContext(metadata.Dir, metadata.SectionId, metadata.Title ?? "",
+                metadata.SeriesId, metadata.SeriesTitle ?? "", "", metadata.GlobalIndex, metadata.LocalIndex);
+            // 按记录里的成品名定位已存在的文件: 序号或标题漂移时也不会重复下载
+            var files = new Dictionary<int, string>();
+            foreach (var page in metadata.Pages)
+            {
+                if (!string.IsNullOrWhiteSpace(page.File)) files[page.Page] = page.File!;
+            }
+            if (files.Count > 0) child.UpdateRecordedFiles = files;
+            return child;
+        }
+
         if (!parent.SelectPageSpecified && (IsAllPages(metadata.SelectPage) || metadata.Pages.Count > 1))
         {
             // md 来源且没有记录过显式 -p: 当初是"默认全集(排除PV)"下载, 交给下载侧的 md 默认逻辑

@@ -54,6 +54,21 @@ public class VInfo
     public IReadOnlyList<PgcSeasonRef> Seasons { get; set; } = [];
 
     /// <summary>
+    /// UGC 合集 id(普通投稿的 ugc_season.id)。0 表示这个视频不属于任何合集。
+    /// </summary>
+    public long UgcSeasonId { get; set; }
+
+    /// <summary>
+    /// UGC 合集标题(ugc_season.title)。null 表示接口没给。
+    /// </summary>
+    public string? UgcSeasonTitle { get; set; }
+
+    /// <summary>
+    /// UGC 合集的分区列表。每个分区下是一串独立投稿; 为空表示不是合集或合集没有分区。
+    /// </summary>
+    public IReadOnlyList<UgcSectionRef> UgcSections { get; set; } = [];
+
+    /// <summary>
     /// 本季的 season_id。不同季、不同语言版各有一个值, 用于判定两个同名目录是不是同一部作品。0 表示接口未提供。
     /// </summary>
     public long SeasonId { get; set; }

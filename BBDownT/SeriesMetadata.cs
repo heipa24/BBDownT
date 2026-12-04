@@ -28,9 +28,10 @@ internal static class SeriesMetadata
     /// <summary>
     /// 建立/刷新系列清单: 写入全部季(不只是本次要下的), 新季默认 skipped。
     /// titles 只含本次已经查过的季, 没查到的留空, 不为此额外发请求。
+    /// source 为 "ugc" 时表示这是普通投稿合集的分区清单(PGC 留空)。
     /// </summary>
     internal static void Initialize(string dir, long seriesId, string seriesTitle, string sourceUrl,
-        IReadOnlyList<PgcSeasonRef> seasons, IReadOnlyDictionary<long, string> titles)
+        IReadOnlyList<PgcSeasonRef> seasons, IReadOnlyDictionary<long, string> titles, string? source = null)
     {
         lock (WriteLock)
         {
@@ -40,6 +41,7 @@ internal static class SeriesMetadata
 
             root["version"] = 2;
             root["kind"] = KindValue;
+            if (!string.IsNullOrWhiteSpace(source)) root["source"] = source;
             if (seriesId > 0) root["seriesId"] = seriesId;
             root["seriesTitle"] = seriesTitle;
             root["sourceUrl"] = sourceUrl;
@@ -83,7 +85,7 @@ internal static class SeriesMetadata
     /// <summary>
     /// 更新单季状态。actualDir 是落盘后的真实目录名: 同名分流可能把季目录改成 "原名1"。
     /// </summary>
-    internal static void UpdateSeason(string dir, long seasonId, string state, string? actualDir, string? title = null)
+    internal static void UpdateSeason(string dir, long seasonId, string state, string? actualDir, string? title = null, int videoCount = 0)
     {
         lock (WriteLock)
         {
@@ -109,6 +111,7 @@ internal static class SeriesMetadata
             entry["state"] = state;
             if (!string.IsNullOrWhiteSpace(title)) entry["title"] = title;
             if (!string.IsNullOrWhiteSpace(actualDir)) entry["dir"] = actualDir;
+            if (videoCount > 0) entry["videoCount"] = videoCount;
             entry["updatedAt"] = Now();
             root["updatedAt"] = Now();
             Write(path, root);

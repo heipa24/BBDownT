@@ -153,7 +153,7 @@ Options:
   
                                                                默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)
-  -S, --select-series <select-series>                          只下载番剧系列里的指定季或电影: (-S ALL 或 -S "季名" 或 -S "季名=1-3,U探泰拉"; 逗号分隔多项, 名称可用菜单短名或完整作品名; 用 <seriesTitle>/<seasonTitle> 写目录层级)
+  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集 且未给 -p 时下载整季/整个分区
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
   -ua, --user-agent <user-agent>                               指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent
@@ -668,6 +668,19 @@ BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "黎明前奏 日配
 **失败继续**：某一季下载失败不打断整批，后面的季照跑，最后统一汇总失败季并返回非零。电影与动画共用 `<videoTitle>` 时（罗小黑那种）沿用既有的同名分流，电影仍落 `罗小黑战记1`，`dir` 记的就是分流后的真实目录名。
 
 **`ud` 认识系列目录**：`kind: "series"` 的目录被 `ud` 命中时会自动展开成它的季目录逐个追更，也可以直接 `ud` 某个季目录，父级仍是系列目录。系列目录本身不参与"分P数大于 1"那套筛选。
+
+**带分区的普通投稿合集**：`-S` 也认 UGC 合集（`ugc_season`）。输入必须是合集里某个视频的单视频链接（`/video/BV...`），程序从 `view` 接口读出全部分区与视频；合集页链接（`/collection/...`、`/medialist/...`）仍按原来的整列表平铺下载。分区名与 PGC 季名同一套写法，`分区名=1-3` 里的序号是**分区内**的序号，视频内部的分P全下：
+
+```
+BBDownT "https://www.bilibili.com/video/BV1NGxxzhEka" -S "函数=1-3"
+BBDownT "https://www.bilibili.com/video/BV1NGxxzhEka" -S ALL
+```
+
+UGC 模式的文件名由程序固定，不吃 `-M`/`-F` 模板，也忽略全局 `-p`（都会告警）：`合集名/分区名/` 下平铺 `[P全集序号]分区内序号 视频标题.mp4`，多P视频追加 `_P{分P号}_{分P名}`。例如 `[P17]1 函数的概念.mp4` 表示"合集第 17 个、函数分区第 1 个"。序号取自接口顺序，与页面上看到的一致。
+
+每个分区目录一份 `bbdown.json`（`kind: "partition"`），`sources[]` 按 `bvid` 合并该分区下已下载的每个视频，各带 `url`、`title`、`pages[]` 与 `globalIndex`/`localIndex`；顶层 `title` 是分区名，`url` 兼容旧读取写第一个来源。没有分区的合集（只有一个标题为空的 section）会被拒绝并提示改用合集页链接，避免把整份投稿列表误当成分区。
+
+`ud` 命中 `kind: "partition"` 的目录时，把它当作多来源容器：逐个 `sources[]` 追更，文件名按 `globalIndex`/`localIndex` 重建 `[Px]y` 前缀，已下过的视频照常跳过。
 
 </details>
 

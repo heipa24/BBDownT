@@ -75,7 +75,7 @@ internal static class SeriesOutputPlan
     /// 匹配系列名, 但只接管"已经是容器"的目录(子目录里有 bbdown.json), 免得把以前平铺下载的
     /// 单季目录误升级成系列目录——那会把该季自己的 json 变成系列清单, 丢掉来源信息。
     /// </summary>
-    internal static string? FindExistingSeriesDirectory(string workDir, long seriesId, string seriesTitle)
+    internal static string? FindExistingSeriesDirectory(string workDir, long seriesId, string seriesTitle, string? source = null)
     {
         if (!Directory.Exists(workDir)) return null;
 
@@ -83,6 +83,11 @@ internal static class SeriesOutputPlan
         {
             var metadata = BbdownMetadataReader.TryRead(dir);
             if (metadata is null || !IsSeriesMetadata(metadata)) continue;
+            // UGC 只认 source="ugc"; PGC 不认 UGC 目录, 避免两套 id 撞号时进错目录
+            if (source is not null && !string.Equals(metadata.Source, source, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (source is null && string.Equals(metadata.Source, "ugc", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (seriesId > 0 && metadata.SeriesId == seriesId) return dir;
             if (metadata.SeriesId == 0 && seriesId > 0
                 && string.Equals(metadata.SeriesTitle?.Trim(), seriesTitle.Trim(), StringComparison.OrdinalIgnoreCase))

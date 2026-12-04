@@ -27,15 +27,17 @@ internal partial class Program
     /// <summary>
     /// 本次下载的方式标记, 供 update-downloaded 追更时复原当初的参数。
     /// 两者都为 null 表示本次没有可记录的用法, 不覆盖已写入的历史标记。
+    /// Partition 非空表示本次是 UGC 合集的分区子任务, 元数据要合并进分区清单而不是普通 bbdown.json。
     /// </summary>
-    internal readonly record struct BbdownMarkers(string? SelectPage, string? DanmakuFormats);
+    internal readonly record struct BbdownMarkers(string? SelectPage, string? DanmakuFormats, PartitionContext? Partition = null);
 
     /// <summary>
     /// 组装本次下载的用法标记：只有显式给了 -p、且真的下了弹幕时才记录，缺省保留目录里已有的值。
     /// </summary>
     internal static BbdownMarkers BuildBbdownMarkers(MyOption myOption, bool downloadDanmaku, BBDownTDanmakuFormat[] formats) => new(
         myOption.SelectPageSpecified ? myOption.SelectPage : null,
-        downloadDanmaku ? string.Join(',', formats.Select(f => f.ToString().ToLower())) : null);
+        downloadDanmaku ? string.Join(',', formats.Select(f => f.ToString().ToLower())) : null,
+        myOption.Partition);
 
     /// <summary>
     /// bbdown.json 顶层 media 对象的来源：全部取自 view/season 接口的 Page 数据，不经过 playurl，
@@ -117,6 +119,14 @@ internal partial class Program
                 File.Exists(xmlPath) ? baseName + ".xml" : null,
                 File.Exists(assPath) ? baseName + ".ass" : null,
                 File.Exists(protoPath) ? baseName + ".proto" : null);
+
+            // UGC 合集的分区子任务: 一个分区多个视频共用一份 bbdown.json, 按 bvid 合并
+            if (markers.Partition is { } partition)
+            {
+                PartitionMetadata.Update(partition, p, title, [update], markers, details);
+                return;
+            }
+
             UpdateBbdownMetadata(dir, sourceId, title, markers, details, [update], seasonId, showSeasonType);
         }
         catch
@@ -261,6 +271,25 @@ internal partial class Program
         {
             if (pages.Count == 0) return;
             var first = pages[0];
+
+            // UGC 分区子任务: 只登记本视频, 合并进分区清单
+            if (myOption.Partition is { } partition)
+            {
+                var partitionUpdates = pages
+                    .Select(pg => new BbdownPageUpdate(pg.index, pg.title, pg.cid, pg.dur, pg.res, null, null, null, null))
+                    .ToList();
+                var partitionPath = Path.Combine(partition.Directory, BbdownMetadataReader.FileName);
+                if (myOption.OnlyShowInfo)
+                {
+                    Log($"[干跑] 将更新 {partitionPath}: {pages.Count} 个分P (不下载媒体)");
+                    return;
+                }
+                var partitionDetails = BbdownPageDetails.From(first, null, null, includeStream: false, myOption);
+                PartitionMetadata.Update(partition, first, ResolvePageTitle(vInfo, first), partitionUpdates,
+                    new BbdownMarkers("ALL", null, partition), partitionDetails);
+                Log($"已更新 {partitionPath}: {partitionUpdates.Count} 个分P (不下载媒体)");
+                return;
+            }
 
             string dir;
             if (!string.IsNullOrWhiteSpace(myOption.BbdownJsonDir))
