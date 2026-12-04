@@ -63,6 +63,46 @@ public class GuiCommandLineTests
     }
 
     [Fact]
+    public void Build_RejectsSelectSeriesWithSelectPage()
+    {
+        var request = new GuiRunRequest
+        {
+            Command = "download",
+            Url = "BV1xx411c7mD",
+            Options = new Dictionary<string, string?>
+            {
+                ["select-series"] = "季名=1-3",
+                ["select-page"] = "ALL"
+            }
+        };
+
+        var built = GuiCommandLine.Build(request, out var error);
+
+        Assert.Null(built);
+        Assert.Contains("-S/--select-series 与 -p/--select-page 不能同时使用", error);
+    }
+
+    [Fact]
+    public void Build_AllowsTracksWithSelectSeries()
+    {
+        var request = new GuiRunRequest
+        {
+            Command = "download",
+            Url = "fixture",
+            Options = new Dictionary<string, string?> { ["select-series"] = "ALL" },
+            Tracks = new GuiTrackSelection
+            {
+                Video = new Dictionary<string, int> { ["1"] = 3 }
+            }
+        };
+
+        var built = GuiCommandLine.Build(request, out var error);
+
+        Assert.Null(error);
+        Assert.Equal(["fixture", "--select-series", "ALL", "--select-video", "1:3"], built!.Argv);
+    }
+
+    [Fact]
     public void Build_AggregatesPerPageTracksIntoSingleSelectionOptions()
     {
         var request = new GuiRunRequest

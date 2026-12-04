@@ -359,7 +359,9 @@ function visibleOptions(mode) {
       if (option.name === 'select-page' || option.name === 'select-series') return false;
     } else {
       if (option.udBlocked) return false;
-      if (option.name === 'select-page' || option.name === 'select-series') return true;
+      // ud 的 -ns 按 bbdownt.json 里的系列清单发现新季, 不接受 -S; 追更分P范围仍用 -p。
+      if (option.name === 'select-series') return false;
+      if (option.name === 'select-page') return true;
     }
     return true;
   });
@@ -794,17 +796,18 @@ function renderSeries() {
   updatePageLock();
 }
 
-/** 已用 -S 时分P不再参与: -S 的每季/分区选集是唯一来源, 避免 -p 被所有季继承。 */
+/** 已用 -S 时与 -p 互斥: 只锁分P勾选和手填框, 每P的“选轨”仍可用来指定各子任务的轨道。 */
 function updatePageLock() {
   const manualSeries = $('#series-manual')?.value.trim() || '';
   const locked = !!manualSeries || state.series.size > 0;
   if ($('#page-note')) {
     $('#page-note').textContent = locked
-      ? '已用 -S：分P 不参与本次下载，请在各季/分区条目里填选集。'
+      ? '已用 -S：与 -p 互斥，分P 勾选不参与本次下载；选集请填在各季/分区条目里，每P的“选轨”仍会带进对应子任务。'
       : '';
   }
   if ($('#page-manual')) $('#page-manual').disabled = locked;
-  $$('#pages input').forEach(box => box.disabled = locked);
+  // 只禁用分P自己的勾选框; 选轨面板里的 radio/checkbox 在 -S 下仍要能操作。
+  $$('#pages .page > input[type="checkbox"]').forEach(box => box.disabled = locked);
   $$('#pages-buttons button').forEach(button => button.disabled = locked);
 }
 

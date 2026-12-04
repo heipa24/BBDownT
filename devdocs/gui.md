@@ -66,9 +66,9 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 
 ### `-p` / `-S` 的映射
 
-`SeriesBatchDownload.DescribePages(pages, parent)` 在某一季的 `Pages` 为 null 时会回退父级 `-p`。所以只要页面上同时存在 `-S` 和 `-p`，没写选集的季就会全部下载同一个分P——这是“映射看起来还是有问题”的根因。
+`-S` 与 `-p` 在入口就是互斥的（`SeriesBatchDownload.ValidateOptions`）；GUI 额外把 `-S` 的值只写在 `select-series` 里，避免表单同时提交两者。页面检测到 `-S`（勾了任何季/分区，或手填了 `-S`）后**绝不写 `-p`**，同时禁用分P勾选框、`-p` 手填框与分P按钮，并在分P卡片下提示“已用 -S：与 -p 互斥”。取消所有 `-S` 后自动恢复。
 
-页面因此把二者做成互斥：`collectOptions` 一旦检测到 `-S`（勾了任何季/分区，或手填了 `-S`），就**绝不写 `-p`**；同时禁用分P勾选框、`-p` 手填框与分P按钮，并在分P卡片下提示“已用 -S：分P 不参与本次下载”。取消所有 `-S` 后自动恢复。
+`-S` 下每P的“选轨”仍可用：`updatePageLock` 只禁用分P自己的勾选框，不碰选轨面板里的 radio/checkbox；轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
 
 每季/每个分区条目有“选集明细”：展开时请求 `/api/series/episodes`，PGC 季用 `ss{seasonId}` 走 `Program.GetVideoInfoAsync`，取到的 `PagesInfo` 就是子进程 `ss` 下载时的同一份分集映射；UGC 分区直接用 `vInfo.UgcSections[].Episodes`。逐集勾选会压缩回该条目的 spec 输入（全选清空、否则 `1-3,5`），再拼成 `季名=选集`。一集都不勾会删除该季条目，而不是留下空 spec 被误读成“整季”。
 

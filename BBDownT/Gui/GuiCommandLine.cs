@@ -81,6 +81,13 @@ internal static class GuiCommandLine
             return new GuiBuiltCommand(argv.ToArray(), Render(argv));
         }
 
+        // 与 SeriesBatchDownload.ValidateOptions 保持同一套入口规则: -S 的选集写在值里, 不能再叠加全局 -p。
+        if (HasValue(options, "select-series") && HasValue(options, "select-page"))
+        {
+            error = "-S/--select-series 与 -p/--select-page 不能同时使用: 每个季的选集请写进 -S 的值, 如 -S \"季名=1-3\"";
+            return null;
+        }
+
         var schema = GuiOptionSchema.Describe().ToDictionary(item => item.Name, StringComparer.Ordinal);
         foreach (var pair in options)
         {
@@ -160,6 +167,9 @@ internal static class GuiCommandLine
             argv.Add(string.Join(';', subtitles));
         }
     }
+
+    private static bool HasValue(IReadOnlyDictionary<string, string?> options, string name) =>
+        options.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value);
 
     private static bool TryPage(string key, out int page) => int.TryParse(key, out page) && page > 0;
 
