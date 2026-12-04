@@ -50,10 +50,12 @@ internal static class SeriesBatchDownload
 
         var workDir = Path.GetFullPath(Environment.CurrentDirectory);
 
-        // 系列目录的两种来源:
+        // 系列目录的三种来源:
         // 1) 模板自己写了 <seriesTitle>: 按模板定位, 三层结构完全由用户控制;
-        // 2) 模板没写: 若工作目录下已经有本系列的容器目录, 就把下载并进去(模板前置换算成该目录名),
-        //    而不是平铺到工作目录; 找不到才退回原来的平铺行为。
+        // 2) 模板没写、但工作目录下已经有本系列的容器目录: 把下载并进去;
+        // 3) 模板没写、也没有容器目录: 在工作目录下准备 <seriesTitle>/, 并把此前平铺的
+        //    同系列季目录挪进去 —— 默认模板也该产出"系列/季"两层, 否则写不出系列清单,
+        //    ud -ns 就无从发现新季。
         var usesSeriesLayer = SeriesOutputPlan.UsesSeriesTitle(parent.FilePattern)
             || SeriesOutputPlan.UsesSeriesTitle(parent.MultiFilePattern);
         string? seriesDir;
@@ -72,16 +74,6 @@ internal static class SeriesBatchDownload
             }
         }
 
-        if (seriesDir is null)
-        {
-            LogWarn("模板里没有 <seriesTitle> 目录层, 工作目录下也没有本系列目录, 本次不写系列级 bbdownt.json; " +
-                    "要三层结构请显式指定 -M \"<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>\"");
-        }
-        else
-        {
-            Log($"系列目录: {seriesDir}");
-        }
-
         if (parent.OnlyShowInfo)
         {
             foreach (var target in targets)
@@ -89,6 +81,22 @@ internal static class SeriesBatchDownload
                     $"标题“{target.Detail.Title}”  选集 {DescribePages(target.Pages, parent)}");
             return;
         }
+
+        if (seriesDir is null)
+        {
+            if (usesSeriesLayer)
+            {
+                LogWarn("模板里写了 <seriesTitle> 但拼不出样例路径, 本次不写系列级 bbdownt.json; 请检查模板");
+            }
+            else
+            {
+                seriesDir = SeriesOutputPlan.EnsureSeriesDirectory(workDir, info.SeriesId, seriesTitle,
+                    targets.Select(target => target.Detail).ToList());
+                download = parent.WithTemplatePrefix(Path.GetFileName(seriesDir));
+                Log($"模板里没有 <seriesTitle> 目录层, 已准备系列目录: {seriesDir}");
+            }
+        }
+        if (seriesDir is not null) Log($"系列目录: {seriesDir}");
 
         if (seriesDir is not null)
         {

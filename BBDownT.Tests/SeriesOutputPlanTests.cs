@@ -147,6 +147,114 @@ public class SeriesOutputPlanTests
         Assert.Contains("<pageNumber>", prefixed.MultiFilePattern);
     }
 
+    [Fact]
+    public void EnsureSeriesDirectory_CreatesSeriesLayerWhenMissing()
+    {
+        var work = NewTemp();
+        try
+        {
+            var dir = SeriesOutputPlan.EnsureSeriesDirectory(work, 6231, "明日方舟",
+                [Season(46628, "小刻的画图写话 中配版")]);
+
+            Assert.Equal(Path.Combine(work, "明日方舟"), dir);
+            Assert.True(Directory.Exists(dir));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    [Fact]
+    public void EnsureSeriesDirectory_MovesFlatSeasonInside()
+    {
+        var work = NewTemp();
+        try
+        {
+            var flat = Path.Combine(work, "小刻的画图写话 中配版");
+            WriteSeason(flat, 46628);
+
+            var dir = SeriesOutputPlan.EnsureSeriesDirectory(work, 6231, "明日方舟",
+                [Season(46628, "小刻的画图写话 中配版")]);
+
+            Assert.False(Directory.Exists(flat));
+            Assert.True(File.Exists(Path.Combine(dir, "小刻的画图写话 中配版", BbdowntMetadataReader.FileName)));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    [Fact]
+    public void EnsureSeriesDirectory_LeavesSeasonsOutsideTheSelectionAlone()
+    {
+        var work = NewTemp();
+        try
+        {
+            var other = Path.Combine(work, "别的季");
+            WriteSeason(other, 11111);
+
+            SeriesOutputPlan.EnsureSeriesDirectory(work, 6231, "明日方舟", [Season(46628, "小刻的画图写话 中配版")]);
+
+            Assert.True(Directory.Exists(other));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    [Fact]
+    public void EnsureSeriesDirectory_ReusesEmptyDirectory()
+    {
+        var work = NewTemp();
+        try
+        {
+            var existing = Path.Combine(work, "明日方舟");
+            Directory.CreateDirectory(existing);
+
+            Assert.Equal(existing, SeriesOutputPlan.EnsureSeriesDirectory(work, 6231, "明日方舟", []));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    /// <summary>同名目录已经是一个季: 不能把系列 json 写进去覆盖它的来源信息, 换名另建。</summary>
+    [Fact]
+    public void EnsureSeriesDirectory_RenamesWhenNameBelongsToASeason()
+    {
+        var work = NewTemp();
+        try
+        {
+            var flat = Path.Combine(work, "明日方舟");
+            WriteSeason(flat, 11111);
+
+            var dir = SeriesOutputPlan.EnsureSeriesDirectory(work, 6231, "明日方舟", []);
+
+            Assert.Equal(Path.Combine(work, "明日方舟_series"), dir);
+            var metadata = BbdowntMetadataReader.TryRead(flat);
+            Assert.NotNull(metadata);
+            Assert.Equal(11111, metadata!.SeasonId);
+            Assert.Null(metadata.Kind);
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    private static PgcSeasonDetail Season(long id, string title) => new(id, title, title, 0);
+
+    private static void WriteSeason(string dir, long seasonId)
+    {
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
+            $$"""{"url":"https://www.bilibili.com/bangumi/play/ss{{seasonId}}","seasonId":{{seasonId}},"pages":[{"page":1}]}""");
+    }
+
     private static string NewTemp()
     {
         var dir = Path.Combine(Path.GetTempPath(), "bbdownt-series-dir-" + Guid.NewGuid().ToString("N"));

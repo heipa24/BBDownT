@@ -67,7 +67,7 @@ internal static class SeriesNewSeasons
     /// <summary>
     /// 发现并预检本次要下哪些新季。任何单个系列失败都只告警, 已记载的来源照常追更。
     /// </summary>
-    internal static async Task<IReadOnlyList<Job>> DiscoverAsync(string scanDir, MyOption parent)
+    internal static async Task<IReadOnlyList<Job>> DiscoverAsync(string scanDir)
     {
         var jobs = new List<Job>();
         foreach (var seriesDir in FindSeriesDirs(scanDir))
@@ -127,11 +127,6 @@ internal static class SeriesNewSeasons
                     // 目录名的首选是完整 title, 查不到就退回菜单短名: 有名字总比下到系列根目录强
                     LogWarn($"  season {season.SeasonId}({season.MenuTitle}) 的标题读取失败, 按菜单名建目录");
                     detail = new PgcSeasonDetail(season.SeasonId, season.MenuTitle, season.MenuTitle, 0);
-                }
-                if (parent.OnlyShowInfo)
-                {
-                    Log($"  season {season.SeasonId}  菜单名“{season.MenuTitle}”  标题“{detail.Title}” -> {SeriesOutputPlan.Clean(detail.Title)}");
-                    continue;
                 }
                 jobs.Add(new Job(seriesDir, name, new SeriesTarget(season, detail, null)));
             }

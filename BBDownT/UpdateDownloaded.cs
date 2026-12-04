@@ -398,7 +398,7 @@ internal static class UpdateDownloaded
         // 新季发现只对系列清单: 菜单里有而 seasons[] 里没有的季。放在 found 之前下载:
         // 新季是整季, 先跑完主体再补旧产物, 中断时已下完的季都已登记。
         var newSeasons = parent.NewSeasons
-            ? await SeriesNewSeasons.DiscoverAsync(scanDir, parent)
+            ? await SeriesNewSeasons.DiscoverAsync(scanDir)
             : [];
         if (found.Count == 0 && newSeasons.Count == 0)
         {

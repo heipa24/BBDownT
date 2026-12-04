@@ -649,13 +649,13 @@ BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "黎明前奏 日配
 
 **每季独立的 `-p`**：`季名=选集`，逗号分隔多项，项内用 `=` 分栏而不是空格——空格会让 `-S` 提前结束、后面的词被当成新参数。优先级是 项内选集 > 全局 `-p` > 全部正片。所以不带 `-p` 的季默认下整季正片，不会退化成第 1 集。
 
-**目录结构靠模板写**：程序不替你插层级，用 `-M`（或 `-F`）里的 `<seriesTitle>` / `<seasonTitle>` 两个变量拼出 `系列名/季名/视频`：
+**目录结构**：用 `-M`（或 `-F`）里的 `<seriesTitle>` / `<seasonTitle>` 两个变量可以完全自定义 `系列名/季名/视频`：
 
 ```
 -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"
 ```
 
-两个变量只在 `-S` 流程里替换，普通下载仍按原样处理模板。模板里没写 `<seriesTitle>` 时，程序会先看当前目录下有没有本系列已有的文件夹：先认同目录里 `kind: "series"` 且 `seriesId` 对得上的（目录被改过名也认得），再退而认同名的容器目录（子目录里已经有 `bbdownt.json`）。找到就把这次下载并进去并更新那份系列 json；找不到才平铺到当前目录，告警"本次不写系列级 bbdownt.json"——没有系列目录就无处安放它。同名但直接放着视频或季 json 的扁平目录不会被接管，免得把以前单季下载的目录误升级成系列清单。
+两个变量只在 `-S` 流程里替换，普通下载仍按原样处理模板。模板里没写 `<seriesTitle>` 时（包括默认模板），程序会先看当前目录下有没有本系列已有的文件夹：先认同目录里 `kind: "series"` 且 `seriesId` 对得上的（目录被改过名也认得），再退而认同名的容器目录（子目录里已经有 `bbdownt.json`）。找到就把这次下载并进去并更新那份系列 json；找不到就自动建 `<seriesTitle>/`，把这次下载并进去，此前平铺在当前目录里的同系列季目录也会一并挪进来（只挪本次选中、同一卷内的季；挪不动会告警，该季重下）。这样默认模板也总是产出 `系列名/季名/视频` 并写得出系列 json。同名但直接放着季 json 的扁平目录不会被当成系列容器，程序会另建 `<系列名>_series`，不会覆盖它的来源信息。
 
 **系列目录里的 `bbdownt.json`**：`kind` 为 `"series"`，记系列身份（`seriesId`、`seriesTitle`、`sourceUrl`）与全部季的清单，每季带 `seasonId`、`menuTitle`、`dir`（实际落盘目录名）、`state`（`skipped`/`done`/`failed`）。季目录自己的 `bbdownt.json` 照旧保留，两者互不覆盖。系列文件先整批写一遍 `skipped`，每季跑完改写该季状态，所以中断后重跑能看出哪些季没做完。
 
@@ -670,7 +670,7 @@ BBDownT ud "D:\Anime\明日方舟" -ns
 BBDownT ud "D:\Anime" -ns
 ```
 
-新季目录名取完整 `title`（与 `-S` 一致），未写 `-M` 时落到 `系列目录/<季标题>/`。整季几十集会真的下载，所以默认不自动做，需要时显式给这个开关；与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥，也只接受 `ud`。`seasons[]` 为空的旧版 json 会告警跳过（否则等于整系列重下），`source: "ugc"` 的合集目录不参与（它的追更走视频级发现）。
+新季目录名取完整 `title`（与 `-S` 一致），落到 `系列目录/<季标题>/`。整季几十集会真的下载，所以默认不自动做，需要时显式给这个开关；与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥，也只接受 `ud`。`seasons[]` 为空的旧版 json 会告警跳过（否则等于整系列重下），`source: "ugc"` 的合集目录不参与（它的追更走视频级发现）。`--only-show-info` 与它同给时只列出发现的新季与选集，不建目录、不写 json。
 
 **带分区的普通投稿合集**：`-S` 也认 UGC 合集（`ugc_season`）。输入必须是合集里某个视频的单视频链接（`/video/BV...`），程序从 `view` 接口读出全部分区与视频；合集页链接（`/collection/...`、`/medialist/...`）仍按原来的整列表平铺下载。分区名与 PGC 季名同一套写法，`分区名=1-3` 里的序号是**分区内**的序号，视频内部的分P全下：
 

@@ -1,17 +1,20 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BBDownT.Core.Entity;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.Logger;
 
 namespace BBDownT;
 
 /// <summary>
 /// 系列模式的路径拼装。
 ///
-/// 系列/季两层不做隐式前缀: 模板完全由用户控制, 程序只提供 &lt;seriesTitle&gt; 与
-/// &lt;seasonTitle&gt; 两个变量, 并在子任务开始前把变量替换成实际值。这样
-/// FormatSavePath 与所有既有调用点都不用改, 也不会给普通下载多出层级。
+/// 模板写了 &lt;seriesTitle&gt; 时, 系列/季两层完全由用户控制: 程序只提供两个变量并在子任务
+/// 开始前替换成实际值, FormatSavePath 与所有既有调用点都不用改。模板没写时, 默认模板
+/// (&lt;videoTitle&gt;/...) 在找不到已有系列目录的情况下会自动建 &lt;seriesTitle&gt;/,
+/// 保证 -S 始终产出"系列/季"两层并写得出系列清单。
 /// </summary>
 internal static class SeriesOutputPlan
 {
@@ -110,4 +113,79 @@ internal static class SeriesOutputPlan
 
     internal static bool IsSeriesMetadata(BbdowntMetadata metadata) =>
         string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 模板没写 &lt;seriesTitle&gt; 时的系列容器兜底: 工作目录下还没有这个系列的目录, 就新建
+    /// &lt;seriesTitle&gt;/, 并把此前平铺在这一层的同系列季目录挪进去。
+    ///
+    /// 不挪的话, -S 会按新前缀把整季重下一遍(旧文件在新路径下不存在), 同一系列还会长期分两处。
+    /// 只挪同一卷内的目录: 跨卷 Directory.Move 会退化成逐文件复制 + 删除, 几十 GB 的库不适合在
+    /// 下载开始前偷偷做。挪不动就保留原地并告警, 该季会重下。
+    /// </summary>
+    internal static string EnsureSeriesDirectory(string workDir, long seriesId, string seriesTitle,
+        IReadOnlyList<PgcSeasonDetail> seasons)
+    {
+        Directory.CreateDirectory(workDir);
+        var baseName = Clean(seriesTitle);
+        if (baseName.Length == 0) baseName = $"series_{seriesId}";
+
+        var dir = Path.Combine(workDir, baseName);
+        for (var attempt = 1; Directory.Exists(dir); attempt++)
+        {
+            if (IsUsableSeriesDirectory(dir, seriesId)) return dir;
+            // 同名目录已经是别的季/别的系列: 换名, 绝不往别人目录里写系列 json
+            dir = Path.Combine(workDir, attempt == 1 ? $"{baseName}_series" : $"{baseName}_series{attempt}");
+        }
+        Directory.CreateDirectory(dir);
+        MoveFlatSeasons(workDir, dir, seasons);
+        return dir;
+    }
+
+    private static bool IsUsableSeriesDirectory(string dir, long seriesId)
+    {
+        var metadata = BbdowntMetadataReader.TryRead(dir);
+        if (metadata is not null)
+            return IsSeriesMetadata(metadata) && (seriesId <= 0 || metadata.SeriesId == seriesId);
+        // 空目录可以直接用; 有内容的非系列目录(例如手工建的占位目录)不碰
+        return !Directory.EnumerateFileSystemEntries(dir).Any();
+    }
+
+    private static void MoveFlatSeasons(string workDir, string seriesDir, IReadOnlyList<PgcSeasonDetail> seasons)
+    {
+        var wanted = seasons
+            .Where(season => season.SeasonId > 0)
+            .Select(season => season.SeasonId)
+            .ToHashSet();
+        if (wanted.Count == 0) return;
+
+        var targetRoot = Path.GetFullPath(seriesDir);
+        foreach (var flatDir in Directory.EnumerateDirectories(workDir).ToArray())
+        {
+            var metadata = BbdowntMetadataReader.TryRead(flatDir);
+            if (metadata is null || IsSeriesMetadata(metadata)) continue;
+            if (metadata.SeasonId <= 0 || !wanted.Contains(metadata.SeasonId)) continue;
+
+            var target = Path.Combine(targetRoot, Path.GetFileName(flatDir));
+            if (Directory.Exists(target))
+            {
+                LogWarn($"平铺季目录在系列目录里已有同名目标, 保留原地: {flatDir}");
+                continue;
+            }
+            if (!string.Equals(Path.GetPathRoot(Path.GetFullPath(flatDir)), Path.GetPathRoot(targetRoot),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                LogWarn($"平铺季目录位于另一个卷, 不自动搬迁(避免几十 GB 的复制): {flatDir}");
+                continue;
+            }
+            try
+            {
+                Directory.Move(flatDir, target);
+                Log($"已把平铺季目录并入系列目录: {Path.GetFileName(flatDir)}");
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"平铺季目录搬迁失败, 保留原地(该季会重下): {flatDir}: {ex.Message}");
+            }
+        }
+    }
 }

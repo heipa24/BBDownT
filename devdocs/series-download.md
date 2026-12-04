@@ -35,22 +35,29 @@
 
 ## 输出结构与系列目录定位
 
-系列/季两层目录不靠程序插入，由 `-M`（或 `-F`）里的 `<seriesTitle>` / `<seasonTitle>` 拼出：
+系列/季两层目录可以用 `-M`（或 `-F`）里的 `<seriesTitle>` / `<seasonTitle>` 完全自定义：
 
 ```
 -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"
 ```
 
+模板没写 `<seriesTitle>` 时，程序会在工作目录下自动准备 `<seriesTitle>/`（见下文），默认模板也产出"系列/季"两层。
+
 `SeriesOutputPlan.ApplyTemplateVariables` 是预替换：在模板交给 `Program.FormatSavePath` 之前，就把两个变量换成清洗过（`BangumiOutputDirectoryResolver.CleanTitle`，路径分隔符转 `_`）的字面量。所以它们不是 `FormatSavePath` 的新变量，对 `-F` 和 `-M` 都生效，普通下载不受影响（只有 `-S` 流程调用替换）。
 
-系列目录定位：`SampleSavePath` 用第一季 + 第一分P 生成一条样例保存路径，`LocateSeriesDirectory` 从样例文件名逐级向上找目录名等于 `seriesTitle` 的那一级。模板里没有 `<seriesTitle>` 时没有系列层：整批平铺在当前目录，告警"本次不写系列级 bbdownt.json"。
+系列目录定位：`SampleSavePath` 用第一季 + 第一分P 生成一条样例保存路径，`LocateSeriesDirectory` 从样例文件名逐级向上找目录名等于 `seriesTitle` 的那一级。
 
-**模板没写 `<seriesTitle>` 但目录已存在**：`SeriesOutputPlan.FindExistingSeriesDirectory` 在工作目录（`Environment.CurrentDirectory`）的直接子目录里找本系列的容器目录，两级判定：
+**模板没写 `<seriesTitle>`**：默认模板（`<videoTitle>/[P<pageNumber>]<pageTitle>`）不含系列层，`RunAsync` 按三级处理：
 
-1. 目录的 `bbdownt.json` 是 `kind: "series"`，且 `seriesId` 相等（`seriesId` 缺失时退回 `seriesTitle` 相等）。目录被用户改过名也能找到，前缀用真实目录名。
-2. 目录名等于清洗后的系列名，且它自己的 `bbdownt.json` 不是普通季清单，同时至少有一个子目录带 `bbdownt.json`——即"已经是按季分层的容器"。这一级是为了接管旧结构（系列 json 是后来才有的功能），但又不会把直接放着视频/季 json 的扁平目录误升级：那种目录一旦写进系列清单，季自己的来源信息就被顶掉了。
+1. `SeriesOutputPlan.FindExistingSeriesDirectory` 在工作目录（`Environment.CurrentDirectory`）的直接子目录里找本系列的容器目录，两级判定：
+   - 目录的 `bbdownt.json` 是 `kind: "series"`，且 `seriesId` 相等（`seriesId` 缺失时退回 `seriesTitle` 相等）。目录被用户改过名也能找到，前缀用真实目录名。
+   - 目录名等于清洗后的系列名，且它自己的 `bbdownt.json` 不是普通季清单，同时至少有一个子目录带 `bbdownt.json`——即"已经是按季分层的容器"。这一级是为了接管旧结构（系列 json 是后来才有的功能），但又不会把直接放着视频/季 json 的扁平目录误升级：那种目录一旦写进系列清单，季自己的来源信息就被顶掉了。
+2. 命中后 `MyOption.WithTemplatePrefix` 把目录名并进 `-F`/`-M` 前缀（模板为空时以 `Program` 的默认模板为底再拼），子任务照常走原有链路；`seriesDir` 也指向该目录，`SeriesMetadata.Initialize` 接着写清单，已有季条目与未知键保留。绝对路径模板不加前缀。
+3. 没命中则 `SeriesOutputPlan.EnsureSeriesDirectory` 在工作目录下新建 `<seriesTitle>/`（同名目录被别的季/别的系列占用时换成 `<seriesTitle>_series`，空目录直接复用），同样 `WithTemplatePrefix`，于是默认模板也产出 `系列/季/` 两层并写出系列 json。新建后还会把此前平铺在工作目录里的同系列季目录挪进去：只认本次选中季的 `seasonId`、只挪同一卷（跨卷 `Directory.Move` 会退化成几十 GB 的复制），挪不动就保留原地并告警、该季会重下。不搬的话 `-S` 会按新前缀把整季重下一遍，同一系列还会长期分两处。
 
-命中后 `MyOption.WithTemplatePrefix` 把目录名并进 `-F`/`-M` 前缀（模板为空时以 `Program` 的默认模板为底再拼），子任务照常走原有链路；`seriesDir` 也指向该目录，`SeriesMetadata.Initialize` 接着写清单，已有季条目与未知键保留。没命中才退回平铺并告警。绝对路径模板不加前缀。
+模板写了 `<seriesTitle>` 但拼不出样例路径（模板畸形）时仍只告警、不写系列级 json。
+
+`--only-show-info` 在目录准备之前就返回，不会创建目录或搬移文件。
 
 子任务构造（`BuildChild`）：`parent.ForBatchVideo($"ss{seasonId}", workDir)`，写 `SelectPage = DescribePages(...)`、`SelectPageSpecified = true`。后者是必须的——不显式给 `-p` 时 `ss` 入口会被解析成"第一集"并只下一集。
 
@@ -200,13 +207,14 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 
 ## 验证
 
-- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1237 通过，5 跳过，0 失败。
-- 干跑：`ep789546`（明日方舟，12 季）与 `ep32374`（罗小黑战记，3 季）的 `-S ALL` 列表正确；`-S "罗小黑战记"` 报多义并列出 1733/28198；`-S "不存在的季"` 列出全部候选；无 `<seriesTitle>` 模板正确告警。
-- 已有系列目录：临时目录预置 `我的明日方舟/bbdownt.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdownt.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" --json-only -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不接管，仍平铺到当前目录并告警。
+- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量、默认模板兜底建目录、平铺季搬迁、非本季不动、同名换名）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定、`-ns`/`--new-seasons` 绑定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1249 通过，5 跳过，0 失败。
+- 干跑：`ep789546`（明日方舟，12 季）与 `ep32374`（罗小黑战记，3 季）的 `-S ALL` 列表正确；`-S "罗小黑战记"` 报多义并列出 1733/28198；`-S "不存在的季"` 列出全部候选；`--only-show-info` 不创建目录、不写 json。
+- 已有系列目录：临时目录预置 `我的明日方舟/bbdownt.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdownt.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不会被当成系列容器，另建 `<系列名>_series`。
 - UGC 干跑：`BV1NGxxzhEka`（一数「高中数学大合集」，`ugc_season 1533671`，10 分区 190 集）的 `-S ALL` 列出 10 分区 190 视频；`-S "函数=1-3" -M "x/<videoTitle>" -p 2` 告警忽略模板与 `-p`，列出 `[P17]1`、`[P18]2`、`[P19]3`。
 - UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdownt.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdownt.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
 - UGC 自动发现：分区清单只记 1 个来源时 `ud 高中数学大合集 --json-only` 报"分区 函数 发现 23 个新视频"，从 `[P18]2` 起按当前序号逐个登记进 `sources[]`；`--danmaku-only` 等独占刷新不触发发现。
 - 父目录：把 PGC 系列目录、UGC 合集目录与普通番剧目录放在同一父目录，`ud .` 展开成 3 个目标（季/分区/普通目录）全部成功。
-- 新季：`ep789546` 用 `-S "小刻的画图写话 中配版" --json-only -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"` 写出含 12 季的系列 json；手工删掉 `seasonId 95562`（U探泰拉）后 `ud 明日方舟 -ns` 报"发现 1 个新季"，8 集全部下到 `明日方舟/U探泰拉/`，系列 json 写回 `state:"done"`、`dir:"U探泰拉"`、`title:"U探泰拉"`；同一目录重跑全部"已存在, 跳过下载"。
+- 新季：`ep789546` 用 `-S "小刻的画图写话 中配版=1" -q 360P -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"` 写出含 12 季的系列 json；手工删掉 `seasonId 95562`（U探泰拉）后 `ud 明日方舟 -ns` 报"发现 1 个新季"，8 集全部下到 `明日方舟/U探泰拉/`，系列 json 写回 `state:"done"`、`dir:"U探泰拉"`、`title:"U探泰拉"`；同一目录重跑全部"已存在, 跳过下载"。
 - 新季边界：`ud . -ns` 在父目录报"系列 明日方舟 没有新季"；`source:"ugc"` 的系列 json 不发菜单请求；无 `seasons[]` 的旧 json 报"无法区分新季与全部季"；`--json-only` 与根命令使用 `-ns/--new-seasons` 均被拒绝。
+- 默认模板（不给 `-M`）：`%TEMP%\def1` 预置平铺的 `小刻的画图写话 中配版/bbdownt.json`（`seasonId 46628`），`-S "小刻的画图写话 中配版=1" -q 360P ep785614` 自动建 `明日方舟/`、把平铺季目录并入、写出含 12 季的系列 json，产物落 `明日方舟/小刻的画图写话 中配版/[P1]1 被遗弃的磐蟹.mp4`；随后删掉 `seasonId 46627` 再跑 `ud . -ns --only-show-info`，从父目录报"发现 1 个新季: 小刻的画图写话(season 46627)"并只展示、不落盘。
 - 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）。
