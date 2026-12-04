@@ -27,6 +27,22 @@ public class VInfo
     public bool IsCheese { get; set; }
 
     /// <summary>
+    /// PGC 后台归属类型: 1 番剧 / 2 电影 / 3 纪录片 / 4 国创 / 5 电视剧 / 7 综艺 / 8 短剧。0 表示接口未提供。
+    /// </summary>
+    public int SeasonType { get; set; }
+
+    /// <summary>
+    /// 前端展示类型。通常等于 <see cref="SeasonType"/>, 但番剧库里的单片剧场版会被覆盖成 2(电影),
+    /// 页面上的类型标签跟随此字段。0 表示接口未提供。
+    /// </summary>
+    public int ShowSeasonType { get; set; }
+
+    /// <summary>
+    /// 所属系列 id, 同一系列的各季/各语言版本共用一个值。0 表示无关联系列。
+    /// </summary>
+    public long SeriesId { get; set; }
+
+    /// <summary>
     /// 番剧是否完结
     /// </summary>
     public bool IsBangumiEnd { get; set; }

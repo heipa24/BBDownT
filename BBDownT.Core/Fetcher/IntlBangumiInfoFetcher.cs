@@ -40,6 +40,20 @@ public partial class IntlBangumiInfoFetcher : IFetcher
 
         string pubTimeStr = result.GetProperty("publish").GetProperty("pub_time").ToString();
         long pubTime = string.IsNullOrEmpty(pubTimeStr) ? 0 : DateTimeOffset.ParseExact(pubTimeStr, "yyyy-MM-dd HH:mm:ss", null).ToUnixTimeSeconds();
+
+        // 国际版接口不保证带类型字段, 读不到就留 0, 由调用方按"未知"保守处理
+        int seasonType = TryGetInt(result, "season_type");
+        int showSeasonType = TryGetInt(result, "show_season_type");
+        if (showSeasonType == 0) showSeasonType = seasonType;
+        long seriesId = 0;
+        if (result.TryGetProperty("series", out JsonElement series)
+            && series.ValueKind == JsonValueKind.Object
+            && series.TryGetProperty("series_id", out JsonElement seriesIdElement)
+            && seriesIdElement.TryGetInt64(out long parsedSeriesId))
+        {
+            seriesId = parsedSeriesId;
+        }
+
         var pages = new List<JsonElement>();
         if (result.TryGetProperty("episodes", out JsonElement episodes))
         {
@@ -68,11 +82,17 @@ public partial class IntlBangumiInfoFetcher : IFetcher
             PagesInfo = pagesInfo,
             IsBangumi = true,
             IsCheese = true,
-            Index = index
+            Index = index,
+            SeasonType = seasonType,
+            ShowSeasonType = showSeasonType,
+            SeriesId = seriesId
         };
 
         return info;
     }
+
+    private static int TryGetInt(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value) && value.TryGetInt32(out int parsed) ? parsed : 0;
 
     [GeneratedRegex("window.__INITIAL_STATE__=([\\s\\S].*?);\\(function\\(\\)")]
     private static partial Regex StateRegex();

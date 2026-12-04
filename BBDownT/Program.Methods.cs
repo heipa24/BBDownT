@@ -478,7 +478,7 @@ internal partial class Program
         }
 
         var savePath = BuildMetadataRefreshPath(myOption, new ParsedResult(), savePathFormat,
-            NormalizePageTitle(ResolvePageTitle(vInfo, p)), p, pagesCount, apiType, vInfo.PubTime, null);
+            NormalizePageTitle(ResolvePageTitle(vInfo, p)), p, pagesCount, apiType, vInfo.PubTime, null, vInfo);
         var candidate = Path.GetFullPath(savePath);
         if (IsUsableArtifact(candidate)) return new SidecarTarget(candidate, $"按模板拼出的 {candidate}");
         attempts.Add($"按模板拼出的 {candidate}");

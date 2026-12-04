@@ -774,7 +774,7 @@ partial class Program
                 : languageTracks ?? await FetchTracks(null);
             var previewCheck = parsedResult.IsPreviewOnly
                 ? CheckPreviewMetadataRefresh(myOption, parsedResult, p, pagesCount, apiType, savePathFormat,
-                    title, pubTime, requestedAudioLanguage)
+                    title, pubTime, requestedAudioLanguage, vInfo: vInfo)
                 : PreviewRefreshCheck.NotRequired;
             if (StopPreviewDownload(myOption, parsedResult, previewCheck.Verified))
             {
@@ -908,6 +908,9 @@ partial class Program
                 // 纯音频输出的后缀提前定型, 否则"已存在"判定会去找并不存在的 .mp4
                 if (myOption.AudioOnly && !myOption.VideoOnly)
                     savePath = savePath[..^4] + ".m4a";
+                // 电影与同名动画共用 title 时在这里分流目录; 改名只发生在真正要落盘的正片路径上
+                if (ShouldSplitOutputDirectory(myOption))
+                    savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 LogDebug("Format After: " + savePath);
 
                 // 试看响应里的轨道是试看级别的, 不能当作当初下载的流写进 bbdown.json; view 级字段不受影响
@@ -1167,6 +1170,8 @@ partial class Program
                 savePath = FormatSavePath(savePathFormat, title, parsedResult.VideoTracks.FirstOrDefault(), null, p, pagesCount, apiType, pubTime);
                 if (myOption.AudioOnly && !myOption.VideoOnly)
                     savePath = savePath[..^4] + ".m4a";
+                if (ShouldSplitOutputDirectory(myOption))
+                    savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 // DURL/分段流没有可选轨道, 只写 view 级字段; 试看响应同样不写流级信息
                 pageDetails = BbdownPageDetails.From(p, null, null, includeStream: !parsedResult.IsPreviewOnly, myOption);
                 if (IsUsableArtifact(savePath))
@@ -1283,7 +1288,8 @@ partial class Program
     internal static PreviewRefreshCheck CheckPreviewMetadataRefresh(
         MyOption myOption, ParsedResult parsedResult, Page p, int pagesCount, string apiType,
         string savePathFormat, string title, long pubTime, string? requestedAudioLanguage,
-        Func<string[], string?>? readProbe = null)
+        Func<string[], string?>? readProbe = null,
+        VInfo? vInfo = null)
     {
         if (!myOption.MetadataOnly) return PreviewRefreshCheck.NotRequired;
         if (UsesTrackPlaceholder(savePathFormat))
@@ -1292,7 +1298,7 @@ partial class Program
             return NoPreviewRefresh("接口未提供整集时长, 无法确认已存在的文件是否完整");
 
         var savePath = BuildMetadataRefreshPath(myOption, parsedResult, savePathFormat, title, p, pagesCount, apiType,
-            pubTime, requestedAudioLanguage);
+            pubTime, requestedAudioLanguage, vInfo);
         if (!ShouldUseMuxedOutputCache(myOption, savePath))
             return NoPreviewRefresh($"{savePath} 不存在或为空, 试看片段不会写入输出文件");
 
@@ -1309,13 +1315,23 @@ partial class Program
     private static PreviewRefreshCheck NoPreviewRefresh(string reason) => new(false, reason);
 
     /// <summary>
+    /// 只有真正要写正片文件的模式才做同名目录分流; 只刷元数据、导出 sidecar、抽弹幕/封面时不改用户的目录名。
+    /// </summary>
+    private static bool ShouldSplitOutputDirectory(MyOption myOption) =>
+        !myOption.MetadataOnly && !myOption.MetadataExport && !myOption.MetadataExportLocal
+        && !myOption.MetadataApply && !myOption.DanmakuOnly && !myOption.CoverOnly;
+
+    /// <summary>
     /// 不依赖轨道信息地拼出刷新目标路径, 必须与两个下载分支的算法逐字一致,
     /// 否则校验的是 A 文件而分支去写 B 文件。
     /// </summary>
     internal static string BuildMetadataRefreshPath(MyOption myOption, ParsedResult parsedResult, string savePathFormat,
-        string title, Page p, int pagesCount, string apiType, long pubTime, string? requestedAudioLanguage)
+        string title, Page p, int pagesCount, string apiType, long pubTime, string? requestedAudioLanguage,
+        VInfo? vInfo = null)
     {
         var savePath = FormatSavePath(savePathFormat, title, null, null, p, pagesCount, apiType, pubTime);
+        // 只预测目录归属, 不在这里改名: 刷新校验可能最终决定不动文件
+        if (vInfo is not null) savePath = BangumiOutputDirectoryResolver.Reposition(savePath, vInfo, title);
         // DURL 分支不给路径加配音语言后缀, 只有 DASH 分支会
         if (parsedResult.Clips.Count == 0)
             savePath = AudioLanguageSelection.OutputPath(savePath, requestedAudioLanguage, myOption.AudioOnly && !myOption.VideoOnly);

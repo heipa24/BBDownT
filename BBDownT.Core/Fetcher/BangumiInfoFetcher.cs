@@ -30,6 +30,19 @@ public class BangumiInfoFetcher : IFetcher
         string pubTimeStr = result.GetProperty("publish").GetProperty("pub_time").ToString();
         long pubTime = string.IsNullOrEmpty(pubTimeStr) ? 0 : DateTimeOffset.ParseExact(pubTimeStr, "yyyy-MM-dd HH:mm:ss", null).ToUnixTimeSeconds();
 
+        // 输出目录分流要用到类型: 页面展示类型(剧场版单片会被覆盖成电影)优先, 缺失才回退后台归属类型。
+        int seasonType = TryGetInt(result, "season_type");
+        int showSeasonType = TryGetInt(result, "show_season_type");
+        if (showSeasonType == 0) showSeasonType = seasonType;
+        long seriesId = 0;
+        if (result.TryGetProperty("series", out JsonElement series)
+            && series.ValueKind == JsonValueKind.Object
+            && series.TryGetProperty("series_id", out JsonElement seriesIdElement)
+            && seriesIdElement.TryGetInt64(out long parsedSeriesId))
+        {
+            seriesId = parsedSeriesId;
+        }
+
         List<Page> pagesInfo;
         string index;
         if (seasonMode)
@@ -97,9 +110,15 @@ public class BangumiInfoFetcher : IFetcher
             PagesInfo = pagesInfo,
             IsBangumi = true,
             IsCheese = true,
-            Index = index
+            Index = index,
+            SeasonType = seasonType,
+            ShowSeasonType = showSeasonType,
+            SeriesId = seriesId
         };
 
         return info;
     }
+
+    private static int TryGetInt(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value) && value.TryGetInt32(out int parsed) ? parsed : 0;
 }

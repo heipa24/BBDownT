@@ -325,6 +325,8 @@ BBDownT --migrate
 
 默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，序号**不补零**。`<pageNumberWithZero>` 的补零宽度取自当次接口取到的分P总数的位数，因此番剧更新集数跨过 9→10 时同一集会拼出另一个文件名，"已存在则跳过"的检查随之失效而把整集重下一遍（旧版曾默认使用它，这就是重复文件的来源）；默认模板改用 `<pageNumber>` 后与分P总数无关，追更不会再因更新集数而改名重下。确实需要补零对齐（纯字典序的排序器会把 `[P10]` 排在 `[P1]` 前面）时，自己带上 `-M "<videoTitle>/[P<pageNumberWithZero>]<pageTitle>"`，并注意同一目录每次都用同一个模板。
 
+同一系列的电影和动画可能共用同一个 `<videoTitle>`（例如"罗小黑战记"的国创与剧场版），光看标题无法区分。程序按 PGC 接口的 `show_season_type` 判断类型并分流目录：下载电影时若同名目录里放的是非电影作品，电影写进 `<videoTitle>1`；下载动画时若同名目录里放的是电影，先把旧目录改名 `<videoTitle>1`，新内容仍写原名目录。`<videoTitle>1` 已被其他内容占用时不做处理，告警后按原名继续。目录名不等于 `<videoTitle>`（自定义 `-F`/`-M` 模板）以及只刷元数据、导出 sidecar、抽弹幕/封面时不参与分流。
+
 </details>
 
 <details>
