@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 
 namespace BBDownT;
 
@@ -77,6 +78,12 @@ internal class MyOption
     public string SelectPage { get; set; } = "";
     internal bool SelectPageSpecified { get; set; }
     /// <summary>
+    /// 系列模式要下载的季: "季名[=选集],..." 或 ALL。季名可用系列菜单短名或完整作品名。
+    /// internal: 同 BbdownJsonDir, 不该让 HTTP 任务在服务端触发整系列下载。
+    /// </summary>
+    internal string? SelectSeries { get; set; }
+    internal bool SelectSeriesSpecified { get; set; }
+    /// <summary>
     /// 追更独占模式下只处理 bbdown.json 已记载的这些分P；不来自命令行，故 internal 不进 API JSON。
     /// </summary>
     internal List<int>? UpdateRecordedPages { get; set; }
@@ -120,6 +127,29 @@ internal class MyOption
     public bool NoPaddingPageNum { get; set; }
     public bool BandwithAscending { get; set; }
 
+    /// <summary>
+    /// 系列模式专用: 模板没写 &lt;seriesTitle&gt; 但工作目录下已有系列目录时, 把目录名并进模板前缀,
+    /// 让本次下载落进那个目录。绝对路径模板不动(加前缀会拼出无效路径)。
+    /// </summary>
+    internal MyOption WithTemplatePrefix(string prefix)
+    {
+        var copy = (MyOption)MemberwiseClone();
+        // 模板为空时子任务会回落到 Program 的默认模板, 因此这里把默认模板也显式带上前缀
+        copy.FilePattern = PrefixTemplate(
+            string.IsNullOrEmpty(FilePattern) ? Program.SinglePageDefaultSavePath : FilePattern, prefix);
+        copy.MultiFilePattern = PrefixTemplate(
+            string.IsNullOrEmpty(MultiFilePattern) ? Program.MultiPageDefaultSavePath : MultiFilePattern, prefix);
+        return copy;
+    }
+
+    private static string PrefixTemplate(string format, string prefix)
+    {
+        if (string.IsNullOrEmpty(format)) return format;
+        if (SeriesOutputPlan.UsesSeriesTitle(format)) return format;
+        if (Path.IsPathRooted(format)) return format;
+        return prefix + "/" + format;
+    }
+
     internal MyOption ForBatchVideo(string url, string workDir)
     {
         // All options are value types or immutable strings. Preserve explicit
@@ -132,6 +162,9 @@ internal class MyOption
         copy.UpdateRecordedPages = null;
         copy.UpdateRecordedFiles = null;
         copy.BbdownJsonDir = null;
+        // 系列选择不随批量复制扩散: 子任务自己就是一季, 再带 -S 会递归展开
+        copy.SelectSeries = null;
+        copy.SelectSeriesSpecified = false;
         // SetUpWork has already normalized these legacy switches on the parent.
         // Replaying them would append filename suffixes or proxy arguments again.
         copy.AddDfnSubfix = false;

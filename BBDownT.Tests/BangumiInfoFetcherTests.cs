@@ -237,6 +237,39 @@ public class BangumiInfoFetcherTests
         Assert.Null(Assert.Single(result2.PagesInfo).sectionTitle);
     }
 
+    [Fact]
+    public async Task SeriesAndSeasons_AreParsedAndDeduplicated()
+    {
+        var response = Season(Episode("10", "1", "Main", "missing"));
+        response["result"]!["series"] = new JsonObject
+        {
+            ["series_id"] = 1157,
+            ["series_title"] = " 罗小黑战记 "
+        };
+        response["result"]!["seasons"] = new JsonArray(
+            new JsonObject { ["season_id"] = 1733, ["season_title"] = "动画", ["season_type"] = 4 },
+            new JsonObject { ["season_id"] = 28198, ["season_title"] = "罗小黑战记 电影", ["season_type"] = 2 },
+            new JsonObject { ["season_id"] = 1733, ["season_title"] = "重复项", ["season_type"] = 4 });
+
+        var result = await BangumiInfoFetcher.FetchAsync("ep:10", Stub(response));
+
+        Assert.Equal(1157, result.SeriesId);
+        Assert.Equal("罗小黑战记", result.SeriesTitle);
+        Assert.Collection(result.Seasons,
+            season =>
+            {
+                Assert.Equal(1733, season.SeasonId);
+                Assert.Equal("动画", season.MenuTitle);
+                Assert.Equal(4, season.SeasonType);
+            },
+            season =>
+            {
+                Assert.Equal(28198, season.SeasonId);
+                Assert.Equal("罗小黑战记 电影", season.MenuTitle);
+                Assert.Equal(2, season.SeasonType);
+            });
+    }
+
     private static Func<string, Task<string>> Stub(JsonObject response) => _ => Task.FromResult(response.ToJsonString());
 
     private static JsonObject Section(string title, params JsonNode[] episodes) => new()

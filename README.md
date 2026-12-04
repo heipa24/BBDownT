@@ -153,6 +153,7 @@ Options:
   
                                                                默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)
+  -S, --select-series <select-series>                          只下载番剧系列里的指定季或电影: (-S ALL 或 -S "季名" 或 -S "季名=1-3,U探泰拉"; 逗号分隔多项, 名称可用菜单短名或完整作品名; 用 <seriesTitle>/<seasonTitle> 写目录层级)
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
   -ua, --user-agent <user-agent>                               指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent
@@ -322,6 +323,8 @@ BBDownT --migrate
 `<publishDate>`|收藏夹/番剧/合集发布时间(yyyy-MM-dd_HH-mm-ss)
 `<videoDate>`|视频发布时间(分P视频发布时间与`<publishDate>`相同)
 `<apiType>`|API类型（TV/APP/INTL/WEB）
+`<seriesTitle>`|番剧系列名，仅 `-S`（`--select-series`）流程替换
+`<seasonTitle>`|当前季名称，仅 `-S`（`--select-series`）流程替换
 
 默认多P模板是 `<videoTitle>/[P<pageNumber>]<pageTitle>`，序号**不补零**。`<pageNumberWithZero>` 的补零宽度取自当次接口取到的分P总数的位数，因此番剧更新集数跨过 9→10 时同一集会拼出另一个文件名，"已存在则跳过"的检查随之失效而把整集重下一遍（旧版曾默认使用它，这就是重复文件的来源）；默认模板改用 `<pageNumber>` 后与分P总数无关，追更不会再因更新集数而改名重下。确实需要补零对齐（纯字典序的排序器会把 `[P10]` 排在 `[P1]` 前面）时，自己带上 `-M "<videoTitle>/[P<pageNumberWithZero>]<pageTitle>"`，并注意同一目录每次都用同一个模板。
 
@@ -632,6 +635,39 @@ BBDownT ud "D:\Anime" --apply-metadata
 **封面的安全门**：只在"恰好两条视频流、且 `attached_pic` 排在最后一条"时才导封面。写回有封面时只保留主流再加新封面，若封面排在 `v:0` 而正片在 `v:1`，抽它写回就会把正片丢掉。判不过就不导，此时写回把两条视频流原样保留。
 
 **与其他参数的关系**：与 `--export-metadata`、`--apply-metadata` 三者互斥（同一个流程的三步，每次只给一个），也不能与 `--metadata-only`/`--json-only` 同给；只用于 `ud`（按目录树扫描，不接受视频链接）。`--skip-cover`/`--skip-subtitle` 在这里表示"不抽对应素材"。`-cm` 同样管它的并发（抽封面/抽字幕是 ffmpeg 进程）。`--scratch-dir` 用不上——导出只写小 JSON 与抽出来的素材。`--simply-mux` 会被记进 sidecar 并在写回时生效，而它的语义就是"清空标签"，所以 `-eml --simply-mux` 产出的 sidecar 写回会把文件里的用户标签清掉，这是这个开关本来的意思，不是 bug。中断与幂等：按一次 Ctrl+C 已写出的 sidecar 全留、重跑接着做；某个文件的 sidecar 还没过期（视频没被换过、也没在导出后被改写过、素材文件都还在）时会跳过它，所以中途打断后重跑不会把整库再抽一遍。
+
+</details>
+
+<details>
+<summary>按系列批量下载番剧 (--select-series / -S)</summary>
+
+---
+
+番剧页顶部的分季菜单来自 `pgc/view/web/simple/season?ep_id=` 的 `result.seasons[]`，`-S` 就是把这份菜单交给你挑：给任意一集的链接，只下这个系列里的指定季或电影。
+
+```
+BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S ALL
+BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "小刻的画图写话 中配版"
+BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "黎明前奏 日配版=1-3,U探泰拉"
+```
+
+**名称两种写法都认**：菜单上的短名（`seasons[].season_title`，如"黎明前奏 日配版"）和完整作品名（单季接口的 `title`，如"明日方舟：黎明前奏"）。短名先匹配，没命中才逐季补查 `title`。短名和完整名同时命中多季时报错并列出候选，不做静默选择。
+
+**每季独立的 `-p`**：`季名=选集`，逗号分隔多项，项内用 `=` 分栏而不是空格——空格会让 `-S` 提前结束、后面的词被当成新参数。优先级是 项内选集 > 全局 `-p` > 全部正片。所以不带 `-p` 的季默认下整季正片，不会退化成第 1 集。
+
+**目录结构靠模板写**：程序不替你插层级，用 `-M`（或 `-F`）里的 `<seriesTitle>` / `<seasonTitle>` 两个变量拼出 `系列名/季名/视频`：
+
+```
+-M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"
+```
+
+两个变量只在 `-S` 流程里替换，普通下载仍按原样处理模板。模板里没写 `<seriesTitle>` 时，程序会先看当前目录下有没有本系列已有的文件夹：先认同目录里 `kind: "series"` 且 `seriesId` 对得上的（目录被改过名也认得），再退而认同名的容器目录（子目录里已经有 `bbdown.json`）。找到就把这次下载并进去并更新那份系列 json；找不到才平铺到当前目录，告警"本次不写系列级 bbdown.json"——没有系列目录就无处安放它。同名但直接放着视频或季 json 的扁平目录不会被接管，免得把以前单季下载的目录误升级成系列清单。
+
+**系列目录里的 `bbdown.json`**：`kind` 为 `"series"`，记系列身份（`seriesId`、`seriesTitle`、`sourceUrl`）与全部季的清单，每季带 `seasonId`、`menuTitle`、`dir`（实际落盘目录名）、`state`（`skipped`/`done`/`failed`）。季目录自己的 `bbdown.json` 照旧保留，两者互不覆盖。系列文件先整批写一遍 `skipped`，每季跑完改写该季状态，所以中断后重跑能看出哪些季没做完。
+
+**失败继续**：某一季下载失败不打断整批，后面的季照跑，最后统一汇总失败季并返回非零。电影与动画共用 `<videoTitle>` 时（罗小黑那种）沿用既有的同名分流，电影仍落 `罗小黑战记1`，`dir` 记的就是分流后的真实目录名。
+
+**`ud` 认识系列目录**：`kind: "series"` 的目录被 `ud` 命中时会自动展开成它的季目录逐个追更，也可以直接 `ud` 某个季目录，父级仍是系列目录。系列目录本身不参与"分P数大于 1"那套筛选。
 
 </details>
 

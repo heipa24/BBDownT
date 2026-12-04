@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using BBDownT.Core;
+using BBDownT.Core.Entity;
+using BBDownT.Core.Util;
+using static BBDownT.Core.Logger;
+
+namespace BBDownT;
+
+/// <summary>
+/// 系列批量下载: 一个输入定位系列, -S 选出若干季, 逐季复用现有下载链路。
+///
+/// 每季都是一个独立子任务(ss{season_id}), 因此选集、编码、弹幕、aia2c、断点续传
+/// 全部沿用单季的行为; 本类只负责选季、串行调度、系列级清单与失败汇总。
+/// </summary>
+internal static class SeriesBatchDownload
+{
+    internal static async Task RunAsync(MyOption parent, VInfo info, DownloadTask? relatedTask = null)
+    {
+        // 课程也把 IsBangumi/IsCheese 同时置真, 因此不能靠 IsCheese 区分;
+        // 只有 PGC 系列接口才会返回 series_title 与 seasons[]。
+        if (!info.IsBangumi || info.Seasons.Count == 0 || string.IsNullOrWhiteSpace(info.SeriesTitle))
+            throw new InvalidOperationException("该输入不属于任何 PGC 系列(番剧/电影/国创), 无法使用 -S/--select-series");
+
+        var seriesTitle = info.SeriesTitle.Trim();
+
+        var (all, picks) = SeriesSelectionParser.Parse(parent.SelectSeries);
+        var targets = await SeriesSelection.MatchAsync(info, all, picks, SeriesSelection.FetchDetailAsync);
+        if (targets.Count == 0)
+        {
+            Log("没有匹配到任何季, 未开始下载");
+            return;
+        }
+
+        Log($"系列: {seriesTitle} (series {info.SeriesId}), 接口共 {info.Seasons.Count} 季, 本次选择 {targets.Count} 季");
+
+        var workDir = Path.GetFullPath(Environment.CurrentDirectory);
+
+        // 系列目录的两种来源:
+        // 1) 模板自己写了 <seriesTitle>: 按模板定位, 三层结构完全由用户控制;
+        // 2) 模板没写: 若工作目录下已经有本系列的容器目录, 就把下载并进去(模板前置换算成该目录名),
+        //    而不是平铺到工作目录; 找不到才退回原来的平铺行为。
+        var usesSeriesLayer = SeriesOutputPlan.UsesSeriesTitle(parent.FilePattern)
+            || SeriesOutputPlan.UsesSeriesTitle(parent.MultiFilePattern);
+        string? seriesDir;
+        var download = parent;
+        if (usesSeriesLayer)
+        {
+            seriesDir = LocateSeriesDir(parent, info, targets, seriesTitle);
+        }
+        else
+        {
+            seriesDir = SeriesOutputPlan.FindExistingSeriesDirectory(workDir, info.SeriesId, seriesTitle);
+            if (seriesDir is not null)
+            {
+                download = parent.WithTemplatePrefix(Path.GetFileName(seriesDir));
+                Log($"找到已有系列目录: {seriesDir}, 本次下载写入该目录");
+            }
+        }
+
+        if (seriesDir is null)
+        {
+            LogWarn("模板里没有 <seriesTitle> 目录层, 工作目录下也没有本系列目录, 本次不写系列级 bbdown.json; " +
+                    "要三层结构请显式指定 -M \"<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>\"");
+        }
+        else
+        {
+            Log($"系列目录: {seriesDir}");
+        }
+
+        if (parent.OnlyShowInfo)
+        {
+            foreach (var target in targets)
+                Log($"  season {target.Season.SeasonId}  菜单名“{target.Season.MenuTitle}”  " +
+                    $"标题“{target.Detail.Title}”  选集 {DescribePages(target.Pages, parent)}");
+            return;
+        }
+
+        if (seriesDir is not null)
+        {
+            try
+            {
+                var titles = targets.ToDictionary(target => target.Season.SeasonId, target => target.Detail.Title);
+                SeriesMetadata.Initialize(seriesDir, info.SeriesId, seriesTitle, parent.Url, info.Seasons, titles);
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"写系列 bbdown.json 失败: {ex.Message}; 不影响媒体下载");
+            }
+        }
+
+        var failed = 0;
+        var done = 0;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            for (var index = 0; index < targets.Count; index++)
+            {
+                CallCancel.Token.ThrowIfCancellationRequested();
+                if (index > 0 && parent.DelayPerVideo > 0)
+                    await Task.Delay(checked(parent.DelayPerVideo * 1000), CallCancel.Token);
+
+                var target = targets[index];
+                Log($"系列 {index + 1}/{targets.Count}: {target.Detail.Title} (season {target.Season.SeasonId}), " +
+                    $"选集 {DescribePages(target.Pages, parent)}");
+
+                var child = BuildChild(download, target, workDir, seriesTitle);
+                try
+                {
+                    await Program.ExecuteWorkAsync(child, relatedTask, batchEntry: true);
+                    done++;
+                    UpdateSeasonState(seriesDir, target, SeriesMetadata.StateDone, download, info, seriesTitle);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception failure)
+                {
+                    failed++;
+                    LogError($"季下载失败 {target.Detail.Title} (season {target.Season.SeasonId}): " +
+                             (Config.DEBUG_LOG ? failure.ToString() : failure.Message));
+                    UpdateSeasonState(seriesDir, target, SeriesMetadata.StateFailed, download, info, seriesTitle);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
+        {
+            Log($"已中断: 完成 {done}/{targets.Count} 季, 剩余 {targets.Count - done} 季未开始; " +
+                "重跑同一条 -S 命令即从断点继续(已下载的集会跳过)");
+            throw;
+        }
+
+        Log($"系列下载完成: 共 {targets.Count} 季, 成功 {targets.Count - failed}, 失败 {failed}, " +
+            $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
+        if (failed > 0)
+            throw new InvalidOperationException($"系列下载完成, 其中 {failed}/{targets.Count} 季失败; 详情见前面的失败记录");
+    }
+
+    /// <summary>
+    /// 子任务: ss 入口 + 显式选集。选集优先级 项内=选集 > 全局 -p > ALL。
+    /// SelectPageSpecified 必须为真, 否则 ss 会被解析成"第一集"并只下一集。
+    /// </summary>
+    internal static MyOption BuildChild(MyOption parent, SeriesTarget target, string workDir, string seriesTitle)
+    {
+        var child = parent.ForBatchVideo($"ss{target.Season.SeasonId}", workDir);
+        child.SelectPage = DescribePages(target.Pages, parent);
+        child.SelectPageSpecified = true;
+        // ForBatchVideo 已经清空, 这里再写一次表达意图: 子任务只是一季, 不能再展开系列
+        child.SelectSeries = null;
+        child.SelectSeriesSpecified = false;
+        child.FilePattern = ApplyTemplate(parent.FilePattern, seriesTitle, target.Detail.Title);
+        child.MultiFilePattern = ApplyTemplate(parent.MultiFilePattern, seriesTitle, target.Detail.Title);
+        return child;
+    }
+
+    internal static string DescribePages(string? pages, MyOption parent) =>
+        pages ?? (parent.SelectPageSpecified && !string.IsNullOrWhiteSpace(parent.SelectPage) ? parent.SelectPage : "ALL");
+
+    private static string ApplyTemplate(string format, string seriesTitle, string seasonTitle) =>
+        string.IsNullOrEmpty(format) ? format : SeriesOutputPlan.ApplyTemplateVariables(format, seriesTitle, seasonTitle);
+
+    private static string? LocateSeriesDir(MyOption parent, VInfo info, IReadOnlyList<SeriesTarget> targets, string seriesTitle)
+    {
+        var first = targets[0];
+        var template = ChooseTemplate(parent, first);
+        if (string.IsNullOrEmpty(template)) return null;
+
+        var format = SeriesOutputPlan.ApplyTemplateVariables(template, seriesTitle, first.Detail.Title);
+        var sample = SeriesOutputPlan.SampleSavePath(format, first.Detail.Title, info.PagesInfo[0],
+            info.PagesInfo.Count, "WEB", info.PubTime);
+        return SeriesOutputPlan.LocateSeriesDirectory(sample, seriesTitle);
+    }
+
+    /// <summary>
+    /// 子任务走单P还是多P模板由它自己的 PageDownloadPlan 决定, 这里只是定位系列目录,
+    /// 取用户显式写过的那一个即可; 两个都写时优先多P。
+    /// </summary>
+    private static string ChooseTemplate(MyOption parent, SeriesTarget target) =>
+        !string.IsNullOrEmpty(parent.MultiFilePattern) ? parent.MultiFilePattern
+        : !string.IsNullOrEmpty(parent.FilePattern) ? parent.FilePattern
+        : "";
+
+    private static void UpdateSeasonState(string? seriesDir, SeriesTarget target, string state,
+        MyOption parent, VInfo info, string seriesTitle)
+    {
+        if (seriesDir is null) return;
+        try
+        {
+            var actualDir = FindSeasonDirectory(seriesDir, target.Season.SeasonId)
+                            ?? GuessSeasonDirectory(parent, info, target, seriesTitle);
+            SeriesMetadata.UpdateSeason(seriesDir, target.Season.SeasonId, state, actualDir, target.Detail.Title);
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"更新系列 bbdown.json 失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 同名分流会把季目录改成 "原名1", 用季 json 里记的 seasonId 反查才拿得到真实目录名。
+    /// </summary>
+    internal static string? FindSeasonDirectory(string seriesDir, long seasonId)
+    {
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(seriesDir))
+            {
+                var metadata = BbdownMetadataReader.TryRead(dir);
+                if (metadata is not null && metadata.SeasonId == seasonId)
+                    return Path.GetFileName(dir);
+            }
+        }
+        catch (Exception)
+        {
+            // 扫描失败时退回样例目录名, 不阻断下载
+        }
+        return null;
+    }
+
+    private static string? GuessSeasonDirectory(MyOption parent, VInfo info, SeriesTarget target, string seriesTitle)
+    {
+        var template = ChooseTemplate(parent, target);
+        if (string.IsNullOrEmpty(template)) return null;
+        var format = SeriesOutputPlan.ApplyTemplateVariables(template, seriesTitle, target.Detail.Title);
+        var sample = SeriesOutputPlan.SampleSavePath(format, target.Detail.Title, info.PagesInfo[0],
+            info.PagesInfo.Count, "WEB", info.PubTime);
+        return Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(sample)));
+    }
+}

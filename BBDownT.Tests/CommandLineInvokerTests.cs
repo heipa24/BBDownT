@@ -23,6 +23,45 @@ public class CommandLineInvokerTests
     }
 
     [Fact]
+    public async Task SelectSeriesOption_IsRegisteredAndBoundAlongsideScratchDir()
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(option =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        });
+
+        var exitCode = await rootCommand.InvokeAsync(
+            ["BV1xx411c7mD", "-S", "黎明前奏 日配版=1-3,U探泰拉", "-sd", @"C:\temp"]);
+
+        Assert.Equal(0, exitCode);
+        Assert.NotNull(boundOption);
+        Assert.True(boundOption.SelectSeriesSpecified);
+        Assert.Equal("黎明前奏 日配版=1-3,U探泰拉", boundOption.SelectSeries);
+        // -S 不能被 -sd 的大小写前缀吞掉
+        Assert.Equal(@"C:\temp", boundOption.ScratchDir);
+    }
+
+    [Fact]
+    public async Task SelectSeriesOption_DefaultsToUnspecified()
+    {
+        MyOption? boundOption = null;
+        var rootCommand = CommandLineInvoker.GetRootCommand(option =>
+        {
+            boundOption = option;
+            return Task.CompletedTask;
+        });
+
+        var exitCode = await rootCommand.InvokeAsync(["BV1xx411c7mD"]);
+
+        Assert.Equal(0, exitCode);
+        Assert.NotNull(boundOption);
+        Assert.False(boundOption.SelectSeriesSpecified);
+        Assert.Null(boundOption.SelectSeries);
+    }
+
+    [Fact]
     public async Task MetadataOnlyOption_IsRegisteredAndBound()
     {
         MyOption? boundOption = null;

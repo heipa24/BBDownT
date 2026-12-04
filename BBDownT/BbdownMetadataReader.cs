@@ -21,7 +21,10 @@ internal sealed record BbdownMetadata(
     string? DanmakuFormats,
     IReadOnlyList<BbdownPage> Pages,
     long SeasonId = 0,
-    int ShowSeasonType = 0);
+    int ShowSeasonType = 0,
+    string? Kind = null,
+    long SeriesId = 0,
+    string? SeriesTitle = null);
 
 /// <summary>
 /// 读取 bbdown.json。与写出端(Program.WriteBbdownMetadata)一样走 JsonNode DOM, 不引入序列化上下文。
@@ -39,9 +42,12 @@ internal static class BbdownMetadataReader
             if (!File.Exists(path)) return null;
             if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root) return null;
 
-            // 旧版可能只有 sourceId，也可能只有 url，两者任取其一即可复原来源
+            // 旧版可能只有 sourceId，也可能只有 url，两者任取其一即可复原来源。
+            // 系列清单是唯一例外: 它没有单一来源, 靠 kind="series" 表明身份。
+            var kind = ReadString(root, "kind");
             var url = ReadString(root, "url") ?? ReadString(root, "sourceId");
-            if (url is null) return null;
+            if (url is null && !string.Equals(kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+                return null;
 
             var pages = new List<BbdownPage>();
             var seen = new HashSet<int>();
@@ -60,8 +66,9 @@ internal static class BbdownMetadataReader
                 }
             }
 
-            return new BbdownMetadata(dir, url, ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
-                ReadLong(root, "seasonId"), ReadInt(root, "showSeasonType"));
+            return new BbdownMetadata(dir, url ?? "", ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
+                ReadLong(root, "seasonId"), ReadInt(root, "showSeasonType"), kind,
+                ReadLong(root, "seriesId"), ReadString(root, "seriesTitle"));
         }
         catch (Exception)
         {

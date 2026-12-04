@@ -35,15 +35,38 @@ public class BangumiInfoFetcher : IFetcher
         int showSeasonType = TryGetInt(result, "show_season_type");
         if (showSeasonType == 0) showSeasonType = seasonType;
         long seriesId = 0;
-        if (result.TryGetProperty("series", out JsonElement series)
-            && series.ValueKind == JsonValueKind.Object
-            && series.TryGetProperty("series_id", out JsonElement seriesIdElement)
-            && seriesIdElement.ValueKind == JsonValueKind.Number
-            && seriesIdElement.TryGetInt64(out long parsedSeriesId))
+        string? seriesTitle = null;
+        if (result.TryGetProperty("series", out JsonElement seriesElement)
+            && seriesElement.ValueKind == JsonValueKind.Object)
         {
-            seriesId = parsedSeriesId;
+            if (seriesElement.TryGetProperty("series_id", out JsonElement seriesIdElement)
+                && seriesIdElement.ValueKind == JsonValueKind.Number
+                && seriesIdElement.TryGetInt64(out long parsedSeriesId))
+            {
+                seriesId = parsedSeriesId;
+            }
+            seriesTitle = TryGetText(seriesElement, "series_title");
         }
         long seasonId = TryGetLong(result, "season_id");
+
+        // 系列菜单的数据源: 只有菜单短名, 没有完整 title。系列模式按 season_id 再查 title。
+        var seasons = new List<PgcSeasonRef>();
+        var seenSeasonIds = new HashSet<long>();
+        if (result.TryGetProperty("seasons", out JsonElement seasonsElement)
+            && seasonsElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var seasonItem in seasonsElement.EnumerateArray())
+            {
+                if (seasonItem.ValueKind != JsonValueKind.Object) continue;
+                var itemSeasonId = TryGetLong(seasonItem, "season_id");
+                if (itemSeasonId <= 0 || !seenSeasonIds.Add(itemSeasonId)) continue;
+                var menuTitle = TryGetText(seasonItem, "season_title");
+                seasons.Add(new PgcSeasonRef(
+                    itemSeasonId,
+                    menuTitle ?? itemSeasonId.ToString(),
+                    TryGetInt(seasonItem, "season_type")));
+            }
+        }
 
         List<Page> pagesInfo;
         string index;
@@ -116,6 +139,8 @@ public class BangumiInfoFetcher : IFetcher
             SeasonType = seasonType,
             ShowSeasonType = showSeasonType,
             SeriesId = seriesId,
+            SeriesTitle = seriesTitle,
+            Seasons = seasons,
             SeasonId = seasonId
         };
 
@@ -132,4 +157,9 @@ public class BangumiInfoFetcher : IFetcher
         element.TryGetProperty(name, out JsonElement value)
         && value.ValueKind == JsonValueKind.Number
         && value.TryGetInt64(out long parsed) ? parsed : 0;
+
+    private static string? TryGetText(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString()!.Trim() : null;
 }

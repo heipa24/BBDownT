@@ -26,6 +26,7 @@ internal static class CommandLineInvoker
     private static readonly Option<string> Aria2cArgs = new(["--aria2c-args"], "调用aria2c的附加参数(默认包含\"-x16 -s16 -j16 --min-split-size=1M\"等, 使用时注意字符串转义)");
     private static readonly Option<bool> MultiThread = new(["--multi-thread", "-mt"], "使用多线程下载(默认开启)");
     private static readonly Option<string> SelectPage = new(["--select-page", "-p"], "选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)");
+    private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; 季名可写系列菜单短名或完整作品名; 未写 =选集 且未给 -p 时下载整季正片");
     private static readonly Option<bool> SimplyMux = new(["--simply-mux"], "精简混流，不增加描述、作者等信息");
     private static readonly Option<bool> AudioOnly = new(["--audio-only"], "仅下载音频；与 --video-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
     private static readonly Option<bool> VideoOnly = new(["--video-only"], "仅下载视频；与 --audio-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
@@ -182,6 +183,11 @@ internal static class CommandLineInvoker
                 option.SelectPage = parseResult.GetValueForOption(SelectPage)!;
                 option.SelectPageSpecified = true;
             }
+            if (parseResult.HasOption(SelectSeries))
+            {
+                option.SelectSeries = parseResult.GetValueForOption(SelectSeries);
+                option.SelectSeriesSpecified = true;
+            }
             if (parseResult.HasOption(Language)) option.Language = parseResult.GetValueForOption(Language)!;
             if (parseResult.HasOption(AudioLanguage)) option.AudioLanguage = parseResult.GetValueForOption(AudioLanguage);
             if (parseResult.HasOption(UserAgent)) option.UserAgent = parseResult.GetValueForOption(UserAgent)!;
@@ -263,6 +269,7 @@ internal static class CommandLineInvoker
         FilePattern,
         MultiFilePattern,
         SelectPage,
+        SelectSeries,
         Language,
         AudioLanguage,
         UserAgent,
@@ -350,6 +357,11 @@ internal static class CommandLineInvoker
             lines.Add("--json-only 需要视频地址或 ud 子命令:");
             lines.Add("  BBDownT \"<视频地址>\" --json-only");
             lines.Add("  BBDownT ud \"<目录>\" --json-only");
+        }
+        if (WasGiven(SelectSeries))
+        {
+            lines.Add("-S/--select-series 需要系列内的番剧/电影地址:");
+            lines.Add("  BBDownT \"https://www.bilibili.com/bangumi/play/ep789546\" -S ALL -M \"<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>\"");
         }
         lines.Add("  下载单个视频:      BBDownT <url> [选项]");
         lines.Add("  追更/批量处理目录:  BBDownT ud <目录> [选项]");

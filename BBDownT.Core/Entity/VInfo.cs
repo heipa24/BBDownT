@@ -43,6 +43,17 @@ public class VInfo
     public long SeriesId { get; set; }
 
     /// <summary>
+    /// 所属系列名(series.series_title), 系列模式用它做顶层目录。null 表示接口没给。
+    /// </summary>
+    public string? SeriesTitle { get; set; }
+
+    /// <summary>
+    /// 同系列下的全部季(接口 seasons[])。只含菜单短名, 完整 title 需要按 season_id 另查。
+    /// 非 PGC 或国际版接口可能为空。
+    /// </summary>
+    public IReadOnlyList<PgcSeasonRef> Seasons { get; set; } = [];
+
+    /// <summary>
     /// 本季的 season_id。不同季、不同语言版各有一个值, 用于判定两个同名目录是不是同一部作品。0 表示接口未提供。
     /// </summary>
     public long SeasonId { get; set; }

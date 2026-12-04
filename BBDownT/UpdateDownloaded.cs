@@ -73,6 +73,11 @@ internal static class UpdateDownloaded
 
         if (File.Exists(Path.Combine(target.FullName, BbdownMetadataReader.FileName)))
         {
+            // 系列清单也叫 bbdown.json, 但记的是一个系列而不是一部番剧:
+            // 对它执行 ud 应当逐季追更, 因此按"仓库根"枚举其下的季目录。
+            if (IsSeriesDirectory(target.FullName))
+                return new Targets(target.FullName, EnumerateSeasonDirs(target.FullName));
+
             if (target.Parent is null)
                 throw new ArgumentException($"无法确定 {target.FullName} 的上级目录, 请改为传入其上级目录", nameof(dir));
             return new Targets(target.Parent.FullName, new[] { target.FullName });
@@ -82,11 +87,22 @@ internal static class UpdateDownloaded
         if (target.Parent is null)
             throw new ArgumentException($"请把目录指向番剧所在的目录而不是根目录: {target.FullName}", nameof(dir));
 
-        var subDirs = Directory.EnumerateDirectories(target.FullName)
+        return new Targets(target.FullName, EnumerateSeasonDirs(target.FullName));
+    }
+
+    /// <summary>
+    /// 枚举直接子目录; 遇到系列目录就展开成它的季目录, 这样 ud 仓库根不会漏掉整个系列。
+    /// 系列目录自己的清单不参与追更 —— 它没有单一来源链接。
+    /// </summary>
+    internal static IReadOnlyList<string> EnumerateSeasonDirs(string root) =>
+        Directory.EnumerateDirectories(root)
+            .SelectMany(path => IsSeriesDirectory(path) ? Directory.EnumerateDirectories(path) : [path])
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        return new Targets(target.FullName, subDirs);
-    }
+
+    internal static bool IsSeriesDirectory(string dir) =>
+        BbdownMetadataReader.TryRead(dir) is { } metadata
+        && string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 目录入选条件。刷新/迁移模式的作用范围本来就是 bbdown.json 记过的内容, 单分P目录一样要处理;
@@ -141,6 +157,11 @@ internal static class UpdateDownloaded
                     LogWarn($"跳过 {dir}: 有 bbdown.json 但读不出来源(既无 url 又无 sourceId, 或 JSON 损坏), 本次不处理");
                 else
                     LogDebug($"跳过 {dir}: 没有 {BbdownMetadataReader.FileName}");
+                continue;
+            }
+            if (string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+            {
+                Log($"跳过 {dir}: 系列清单本身没有单一来源, 已按其下的季目录展开");
                 continue;
             }
             if (!IsEligibleDirectory(metadata, parent))

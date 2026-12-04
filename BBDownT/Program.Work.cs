@@ -48,6 +48,12 @@ partial class Program
         var (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats,
             input, savePathFormat, lang, aidOri, delay) = SetUpWork(option);
         var (fetchedAid, info, apiType) = await GetVideoInfoAsync(option, aidOri, input);
+        // 系列模式: 输入的链接只用来定位系列, 真正的下载按 -S 选出的季逐个子任务执行
+        if (option.SelectSeriesSpecified)
+        {
+            return new PreparedVideoDownload(fetchedAid, info,
+                task => SeriesBatchDownload.RunAsync(option, info, task));
+        }
         return new PreparedVideoDownload(fetchedAid, info, task => DownloadPagesAsync(option,
             info, encodingPriority, dfnPriority, firstEncoding,
             downloadDanmaku, downloadDanmakuFormats, input, savePathFormat, lang,

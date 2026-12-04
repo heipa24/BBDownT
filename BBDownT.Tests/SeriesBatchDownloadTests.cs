@@ -1,0 +1,65 @@
+using System.IO;
+using BBDownT.Core.Entity;
+
+namespace BBDownT.Tests;
+
+public class SeriesBatchDownloadTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "bbdownt-series-batch-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (Exception) { }
+    }
+
+    [Fact]
+    public void BuildChild_UsesSeasonUrlAndPerSeasonPages()
+    {
+        var parent = new MyOption
+        {
+            Url = "https://www.bilibili.com/bangumi/play/ep789546",
+            MultiFilePattern = "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>",
+            SelectSeries = "ALL",
+            SelectSeriesSpecified = true
+        };
+        var target = new SeriesTarget(
+            new PgcSeasonRef(46628, "小刻的画图写话 中配版", 4),
+            new PgcSeasonDetail(46628, "小刻的画图写话 中配版", "小刻的画图写话 中配版", 21128787),
+            "1-2");
+
+        var child = SeriesBatchDownload.BuildChild(parent, target, @"C:\work", "明日方舟");
+
+        Assert.Equal("ss46628", child.Url);
+        Assert.Equal("1-2", child.SelectPage);
+        Assert.True(child.SelectPageSpecified);
+        Assert.Null(child.SelectSeries);
+        Assert.False(child.SelectSeriesSpecified);
+        Assert.Equal("明日方舟/小刻的画图写话 中配版/[P<pageNumber>]<pageTitle>", child.MultiFilePattern);
+        Assert.Equal(@"C:\work", child.WorkDir);
+    }
+
+    [Fact]
+    public void DescribePages_FallsBackToGlobalPageThenAll()
+    {
+        Assert.Equal("1-2", SeriesBatchDownload.DescribePages("1-2", new MyOption()));
+
+        var withGlobal = new MyOption { SelectPage = "3", SelectPageSpecified = true };
+        Assert.Equal("3", SeriesBatchDownload.DescribePages(null, withGlobal));
+
+        Assert.Equal("ALL", SeriesBatchDownload.DescribePages(null, new MyOption()));
+    }
+
+    [Fact]
+    public void FindSeasonDirectory_UsesSeasonIdFromSeasonMetadata()
+    {
+        var seriesDir = Path.Combine(_dir, "罗小黑战记");
+        Directory.CreateDirectory(Path.Combine(seriesDir, "罗小黑战记1"));
+        File.WriteAllText(Path.Combine(seriesDir, "罗小黑战记1", BbdownMetadataReader.FileName),
+            """{"url":"https://www.bilibili.com/bangumi/play/ss28198","seasonId":28198,"pages":[{"page":1}]}""");
+
+        var found = SeriesBatchDownload.FindSeasonDirectory(seriesDir, 28198);
+
+        Assert.Equal("罗小黑战记1", found);
+        Assert.Null(SeriesBatchDownload.FindSeasonDirectory(seriesDir, 1733));
+    }
+}
