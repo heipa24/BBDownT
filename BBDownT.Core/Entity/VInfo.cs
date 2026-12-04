@@ -43,6 +43,11 @@ public class VInfo
     public long SeriesId { get; set; }
 
     /// <summary>
+    /// 本季的 season_id。不同季、不同语言版各有一个值, 用于判定两个同名目录是不是同一部作品。0 表示接口未提供。
+    /// </summary>
+    public long SeasonId { get; set; }
+
+    /// <summary>
     /// 番剧是否完结
     /// </summary>
     public bool IsBangumiEnd { get; set; }

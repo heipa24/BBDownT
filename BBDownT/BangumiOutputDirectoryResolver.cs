@@ -62,23 +62,38 @@ internal sealed class RealDirectoryProbe : IDirectoryProbe
 }
 
 /// <summary>
+/// 一次 PGC 反查拿到的作品信息: 展示类型与 season_id。
+/// </summary>
+internal sealed record PgcWork(int ShowSeasonType, long SeasonId);
+
+/// <summary>
+/// 一个目录里存的是哪一类、哪一部作品。SeasonId 为 0 表示只知道类型、判不出作品。
+/// </summary>
+internal sealed record DirInfo(BbContentKind Kind, long SeasonId)
+{
+    internal static readonly DirInfo Unknown = new(BbContentKind.Unknown, 0);
+}
+
+/// <summary>
 /// 决策依赖。默认走真实文件系统 + PGC 接口, 测试可整体替换。
 /// </summary>
-internal sealed record ResolverDependencies(IDirectoryProbe Probe, Func<string, int?> FetchSeasonType)
+internal sealed record ResolverDependencies(IDirectoryProbe Probe, Func<string, PgcWork?> FetchWork)
 {
     internal static readonly ResolverDependencies Default =
-        new(RealDirectoryProbe.Instance, BangumiOutputDirectoryResolver.FetchSeasonTypeFromApi);
+        new(RealDirectoryProbe.Instance, BangumiOutputDirectoryResolver.FetchWorkFromApi);
 }
 
 /// <summary>
 /// 番剧/电影同名的输出目录分流。
 ///
-/// 背景: 电影和动画的 title 可以完全相同(罗小黑战记 ss28198 电影 / ss1733 国创),
-/// 默认模板都会落在同一个 "罗小黑战记" 目录里, 单集电影还会和多集动画混在一起。
+/// 背景: PGC 作品的 title 可以完全相同(罗小黑战记 ss28198 电影 / ss1733 国创),
+/// 默认模板都会落在同一个 "罗小黑战记" 目录里。
 /// 规则:
 ///   - 下载电影时若同名目录里是非电影作品, 电影改存 "原名1";
 ///   - 下载非电影作品时若同名目录里是电影, 先把该目录改名 "原名1", 新内容仍写 "原名";
-///   - "原名1" 已被占用且类型不符时不动目录, 告警后按原名继续。
+///   - 两边都是非电影但不是同一部(season_id 不同)时, 后来者写 "原名_{season_id}",
+///     由 BangumiDisplayNameFile 用 desktop.ini 让资源管理器仍显示 "原名";
+///   - 判不出身份时不动目录, 避免把同一部作品拆成两个。
 /// 只对目录名正好等于清洗后 title 的主正片生效, 自定义 --file-pattern 与 sectionTitle 分P不参与。
 /// </summary>
 internal static class BangumiOutputDirectoryResolver
@@ -89,7 +104,7 @@ internal static class BangumiOutputDirectoryResolver
     private static readonly Regex BangumiPathId = new(@"/(?<kind>ss|ep)(?<id>\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     // 缓存的是"目录里是什么", 不是最终决议: 决议要区分是否允许改名, 不能混用
-    private static readonly ConcurrentDictionary<string, BbContentKind> KindCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, DirInfo> KindCache = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 下载落盘前调用: 返回应当写入的 savePath, 需要时已把旧目录改名。
@@ -122,7 +137,7 @@ internal static class BangumiOutputDirectoryResolver
             // 只处理默认模板下"一级目录 = 作品标题"的主正片, 自定义模板和分P目录不碰
             if (!string.Equals(Path.GetFileName(dir), CleanTitle(title), StringComparison.Ordinal)) return savePath;
 
-            var resolved = ResolveDirectory(dir, current, allowRename, dependencies);
+            var resolved = ResolveDirectory(dir, current, vInfo.SeasonId, allowRename, dependencies);
             return string.Equals(resolved, dir, StringComparison.Ordinal)
                 ? savePath
                 : Path.Combine(resolved, Path.GetFileName(full));
@@ -134,32 +149,58 @@ internal static class BangumiOutputDirectoryResolver
         }
     }
 
-    private static string ResolveDirectory(string dir, BbContentKind current, bool allowRename,
-        ResolverDependencies dependencies)
+    private static string ResolveDirectory(string dir, BbContentKind current, long currentSeasonId,
+        bool allowRename, ResolverDependencies dependencies)
     {
         if (!dependencies.Probe.DirectoryExists(dir)) return dir;
 
-        var existing = DetectKind(dir, dependencies);
-        if (existing == BbContentKind.Unknown || existing == current) return dir;
+        var existing = Detect(dir, dependencies);
+        if (existing.Kind == BbContentKind.Unknown) return dir;
 
-        var alternate = dir + "1";
-
-        if (current == BbContentKind.Movie)
+        if (existing.Kind == current)
         {
-            // 同名目录是动画/番剧: 电影让位到 "原名1"
-            if (!dependencies.Probe.DirectoryExists(alternate))
-            {
-                Log($"“{Path.GetFileName(dir)}” 已存放非电影作品, 本次电影保存到 “{Path.GetFileName(alternate)}”");
-                return alternate;
-            }
-
-            if (DetectKind(alternate, dependencies) == BbContentKind.Movie) return alternate;
-
-            LogWarn($"“{Path.GetFileName(alternate)}” 已被其他内容占用, 先不处理; 本次电影仍写入 “{Path.GetFileName(dir)}”");
-            return dir;
+            // 同类型: 电影互不拆; 非电影按 season_id 拆
+            return current == BbContentKind.Other
+                ? DifferentWorkDirectory(dir, existing, currentSeasonId)
+                : dir;
         }
 
-        // 同名目录是电影、本次是动画/番剧: 把旧电影目录改名, 新内容占用原名目录
+        return current == BbContentKind.Movie
+            ? MovieElsewhere(dir, currentSeasonId, dependencies)
+            : OtherElsewhere(dir, existing, currentSeasonId, allowRename, dependencies);
+    }
+
+    /// <summary>同名目录也是非电影: 是同一部就继续写, 不是同一部就退到 "原名_{season_id}"。</summary>
+    private static string DifferentWorkDirectory(string dir, DirInfo existing, long currentSeasonId)
+    {
+        if (!IsDifferentWork(existing.SeasonId, currentSeasonId)) return dir;
+        return SuffixedDirectory(dir, currentSeasonId, existing.SeasonId);
+    }
+
+    /// <summary>本次是电影、同名目录是非电影: 电影让位到 "原名1"; 那个名字也被另一部非电影占了就退到 "原名_{season_id}"。</summary>
+    private static string MovieElsewhere(string dir, long currentSeasonId, ResolverDependencies dependencies)
+    {
+        var alternate = dir + "1";
+        if (!dependencies.Probe.DirectoryExists(alternate))
+        {
+            Log($"“{Path.GetFileName(dir)}” 已存放非电影作品, 本次电影保存到 “{Path.GetFileName(alternate)}”");
+            return alternate;
+        }
+
+        var alternateInfo = Detect(alternate, dependencies);
+        if (alternateInfo.Kind == BbContentKind.Movie) return alternate;
+        if (alternateInfo.Kind == BbContentKind.Other && IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
+            return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+
+        LogWarn($"“{Path.GetFileName(alternate)}” 已被其他内容占用, 先不处理; 本次电影仍写入 “{Path.GetFileName(dir)}”");
+        return dir;
+    }
+
+    /// <summary>本次是非电影、同名目录是电影: 旧电影目录改名 "原名1", 新内容占用原名目录。</summary>
+    private static string OtherElsewhere(string dir, DirInfo existing, long currentSeasonId, bool allowRename,
+        ResolverDependencies dependencies)
+    {
+        var alternate = dir + "1";
         if (!dependencies.Probe.DirectoryExists(alternate))
         {
             if (!allowRename) return dir;
@@ -169,7 +210,7 @@ internal static class BangumiOutputDirectoryResolver
                 dependencies.Probe.MoveDirectory(dir, alternate);
                 // 内容搬到了新名字下: 旧路径的判定作废, 新路径直接记成电影
                 KindCache.TryRemove(dir, out _);
-                KindCache[alternate] = BbContentKind.Movie;
+                KindCache[alternate] = existing;
                 Log($"“{Path.GetFileName(dir)}” 已存放电影, 目录改名为 “{Path.GetFileName(alternate)}”, 本次内容继续写入 “{Path.GetFileName(dir)}”");
                 return dir;
             }
@@ -180,59 +221,78 @@ internal static class BangumiOutputDirectoryResolver
             }
         }
 
-        if (DetectKind(alternate, dependencies) == BbContentKind.Other) return alternate;
+        var alternateInfo = Detect(alternate, dependencies);
+        if (alternateInfo.Kind == BbContentKind.Other)
+        {
+            if (IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
+                return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+            return alternate;
+        }
 
         LogWarn($"“{Path.GetFileName(alternate)}” 已被其他内容占用, 先不处理; 本次内容仍写入 “{Path.GetFileName(dir)}”");
         return dir;
     }
 
-    private static BbContentKind DetectKind(string dir, ResolverDependencies dependencies)
+    private static string SuffixedDirectory(string dir, long currentSeasonId, long otherSeasonId)
     {
-        if (KindCache.TryGetValue(dir, out var cached)) return cached;
-        var kind = DetectKindCore(dir, dependencies);
-        KindCache[dir] = kind;
-        return kind;
+        var suffixed = dir + "_" + currentSeasonId;
+        LogWarn($"“{Path.GetFileName(dir)}” 里是另一部同名作品(season {otherSeasonId}), " +
+                $"本次保存到 “{Path.GetFileName(suffixed)}”, 资源管理器里仍显示为 “{Path.GetFileName(dir)}”");
+        return suffixed;
     }
 
-    private static BbContentKind DetectKindCore(string dir, ResolverDependencies dependencies)
+    // 只有两边都能证明自己是哪一部、而且确实不是同一部时才算冲突
+    private static bool IsDifferentWork(long existingSeasonId, long currentSeasonId) =>
+        existingSeasonId != 0 && currentSeasonId != 0 && existingSeasonId != currentSeasonId;
+
+    private static DirInfo Detect(string dir, ResolverDependencies dependencies)
+    {
+        if (KindCache.TryGetValue(dir, out var cached)) return cached;
+        var info = DetectCore(dir, dependencies);
+        KindCache[dir] = info;
+        return info;
+    }
+
+    private static DirInfo DetectCore(string dir, ResolverDependencies dependencies)
     {
         var fromMetadata = DetectFromMetadata(dir, dependencies);
-        return fromMetadata != BbContentKind.Unknown ? fromMetadata : DetectFromFiles(dir, dependencies);
+        return fromMetadata.Kind != BbContentKind.Unknown ? fromMetadata : DetectFromFiles(dir, dependencies);
     }
 
     /// <summary>
-    /// 优先读目录里的 bbdown.json, 用 url 里的 ss/ep 号反查 PGC 接口的类型。
+    /// 优先读目录里的 bbdown.json, 用 url 里的 ss/ep 号反查 PGC 接口的类型与 season_id。
     /// </summary>
-    private static BbContentKind DetectFromMetadata(string dir, ResolverDependencies dependencies)
+    private static DirInfo DetectFromMetadata(string dir, ResolverDependencies dependencies)
     {
         var metadata = BbdownMetadataReader.TryRead(dir);
-        if (metadata is null) return BbContentKind.Unknown;
+        if (metadata is null) return DirInfo.Unknown;
 
         var match = BangumiPathId.Match(metadata.Url);
-        if (!match.Success) return BbContentKind.Unknown;
+        if (!match.Success) return DirInfo.Unknown;
 
-        int? seasonType;
+        PgcWork? work;
         try
         {
-            seasonType = dependencies.FetchSeasonType(match.Groups["kind"].Value.ToLowerInvariant() + match.Groups["id"].Value);
+            work = dependencies.FetchWork(match.Groups["kind"].Value.ToLowerInvariant() + match.Groups["id"].Value);
         }
         catch (Exception)
         {
-            return BbContentKind.Unknown;
+            return DirInfo.Unknown;
         }
 
-        return KindFromSeasonType(seasonType);
+        if (work is null) return DirInfo.Unknown;
+        return new DirInfo(KindFromSeasonType(work.ShowSeasonType), work.SeasonId);
     }
 
-    private static BbContentKind DetectFromFiles(string dir, ResolverDependencies dependencies)
+    private static DirInfo DetectFromFiles(string dir, ResolverDependencies dependencies)
     {
         var files = dependencies.Probe.EnumerateVideoFiles(dir);
-        if (files.Count == 0) return BbContentKind.Unknown;
-        if (files.Count > 1) return BbContentKind.Other;
+        if (files.Count == 0) return DirInfo.Unknown;
+        if (files.Count > 1) return new DirInfo(BbContentKind.Other, 0);
 
         var seconds = dependencies.Probe.ProbeDurationSeconds(files[0]);
-        if (seconds is not { } value || value <= 0) return BbContentKind.Unknown;
-        return value >= MovieDurationThreshold.TotalSeconds ? BbContentKind.Movie : BbContentKind.Other;
+        if (seconds is not { } value || value <= 0) return DirInfo.Unknown;
+        return new DirInfo(value >= MovieDurationThreshold.TotalSeconds ? BbContentKind.Movie : BbContentKind.Other, 0);
     }
 
     private static BbContentKind KindFromSeasonType(int? seasonType) => seasonType switch
@@ -249,14 +309,14 @@ internal static class BangumiOutputDirectoryResolver
         return KindFromSeasonType(type);
     }
 
-    private static string CleanTitle(string title) =>
+    internal static string CleanTitle(string title) =>
         BBDownTUtil.GetValidFileName(title, "_", filterSlash: true).Trim().TrimEnd('.').Trim();
 
     /// <summary>
-    /// 反查 PGC 接口。ss 号走 season_id, ep 号走 ep_id; 两者返回的首层都有 show_season_type。
+    /// 反查 PGC 接口。ss 号走 season_id, ep 号走 ep_id; 两者返回的首层都有 show_season_type 与 season_id。
     /// 失败返回 null, 由调用方按"无法判定"处理, 绝不当成电影。
     /// </summary>
-    internal static int? FetchSeasonTypeFromApi(string seasonOrEpisodeId)
+    internal static PgcWork? FetchWorkFromApi(string seasonOrEpisodeId)
     {
         try
         {
@@ -273,7 +333,8 @@ internal static class BangumiOutputDirectoryResolver
             var show = TryGetInt(result, "show_season_type");
             var season = TryGetInt(result, "season_type");
             var effective = show != 0 ? show : season;
-            return effective != 0 ? effective : null;
+            var seasonId = TryGetLong(result, "season_id");
+            return effective == 0 && seasonId == 0 ? null : new PgcWork(effective, seasonId);
         }
         catch (Exception)
         {
@@ -282,5 +343,12 @@ internal static class BangumiOutputDirectoryResolver
     }
 
     private static int TryGetInt(System.Text.Json.JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.TryGetInt32(out var parsed) ? parsed : 0;
+        element.TryGetProperty(name, out var value)
+        && value.ValueKind == System.Text.Json.JsonValueKind.Number
+        && value.TryGetInt32(out var parsed) ? parsed : 0;
+
+    private static long TryGetLong(System.Text.Json.JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value)
+        && value.ValueKind == System.Text.Json.JsonValueKind.Number
+        && value.TryGetInt64(out var parsed) ? parsed : 0;
 }

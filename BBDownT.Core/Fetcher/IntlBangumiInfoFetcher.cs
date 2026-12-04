@@ -49,6 +49,7 @@ public partial class IntlBangumiInfoFetcher : IFetcher
         if (result.TryGetProperty("series", out JsonElement series)
             && series.ValueKind == JsonValueKind.Object
             && series.TryGetProperty("series_id", out JsonElement seriesIdElement)
+            && seriesIdElement.ValueKind == JsonValueKind.Number
             && seriesIdElement.TryGetInt64(out long parsedSeriesId))
         {
             seriesId = parsedSeriesId;
@@ -85,14 +86,18 @@ public partial class IntlBangumiInfoFetcher : IFetcher
             Index = index,
             SeasonType = seasonType,
             ShowSeasonType = showSeasonType,
-            SeriesId = seriesId
+            SeriesId = seriesId,
+            SeasonId = long.TryParse(seasonId, out var parsedSeasonId) ? parsedSeasonId : 0
         };
 
         return info;
     }
 
+    // 国际版字段偶尔是字符串, 先看类型再取
     private static int TryGetInt(JsonElement element, string name) =>
-        element.TryGetProperty(name, out JsonElement value) && value.TryGetInt32(out int parsed) ? parsed : 0;
+        element.TryGetProperty(name, out JsonElement value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt32(out int parsed) ? parsed : 0;
 
     [GeneratedRegex("window.__INITIAL_STATE__=([\\s\\S].*?);\\(function\\(\\)")]
     private static partial Regex StateRegex();

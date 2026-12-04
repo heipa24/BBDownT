@@ -38,10 +38,12 @@ public class BangumiInfoFetcher : IFetcher
         if (result.TryGetProperty("series", out JsonElement series)
             && series.ValueKind == JsonValueKind.Object
             && series.TryGetProperty("series_id", out JsonElement seriesIdElement)
+            && seriesIdElement.ValueKind == JsonValueKind.Number
             && seriesIdElement.TryGetInt64(out long parsedSeriesId))
         {
             seriesId = parsedSeriesId;
         }
+        long seasonId = TryGetLong(result, "season_id");
 
         List<Page> pagesInfo;
         string index;
@@ -113,12 +115,21 @@ public class BangumiInfoFetcher : IFetcher
             Index = index,
             SeasonType = seasonType,
             ShowSeasonType = showSeasonType,
-            SeriesId = seriesId
+            SeriesId = seriesId,
+            SeasonId = seasonId
         };
 
         return info;
     }
 
+    // 接口里这几个字段偶尔是字符串, 先看类型再取, 免得 TryGetInt32 自己抛
     private static int TryGetInt(JsonElement element, string name) =>
-        element.TryGetProperty(name, out JsonElement value) && value.TryGetInt32(out int parsed) ? parsed : 0;
+        element.TryGetProperty(name, out JsonElement value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt32(out int parsed) ? parsed : 0;
+
+    private static long TryGetLong(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out long parsed) ? parsed : 0;
 }

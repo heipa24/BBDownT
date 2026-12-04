@@ -112,7 +112,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         // 两个文件会被文件特征判成"非电影", 元数据必须优先
         var probe = new FakeProbe();
         AddRealFiles(files, probe, subject, "a.mp4", "b.mp4");
-        var deps = Deps(probe, id => id == "ss28198" ? 2 : null);
+        var deps = Deps(probe, id => id == "ss28198" ? new PgcWork(2, 28198) : null);
 
         var result = BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4), Title, deps);
@@ -131,7 +131,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         var probe = new FakeProbe();
         AddRealFiles(files, probe, subject, "only.mp4");
         var requested = new List<string>();
-        var deps = Deps(probe, id => { requested.Add(id); return 2; });
+        var deps = Deps(probe, id => { requested.Add(id); return new PgcWork(2, 28198); });
 
         BangumiOutputDirectoryResolver.Apply(
             Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4), Title, deps);
@@ -254,6 +254,110 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
     }
 
     [Fact]
+    public void SplitsTwoDifferentNonMoviesIntoTheSeasonSuffixedDirectory()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        var deps = Deps(probe, _ => new PgcWork(4, 28198));
+
+        var result = BangumiOutputDirectoryResolver.Apply(
+            Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(Path.Combine(subject + "_1733", "[P1]罗小黑战记.mp4"), result);
+        Assert.Empty(probe.Moves);
+    }
+
+    [Fact]
+    public void KeepsWritingWhenBothSidesAreTheSameNonMovieSeason()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss1733"}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        var deps = Deps(probe, _ => new PgcWork(4, 1733));
+        var savePath = Path.Combine(subject, "[P1]罗小黑战记.mp4");
+
+        var result = BangumiOutputDirectoryResolver.Apply(savePath, Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(savePath, result);
+        Assert.Empty(probe.Moves);
+    }
+
+    [Fact]
+    public void KeepsWritingWhenTheExistingSeasonIsUnknown()
+    {
+        var probe = new FakeProbe();
+        AddFiles(probe, Subject, 1440);
+        probe.Files[Subject].Add(Path.Combine(Subject, "episode2.mp4"));
+        var savePath = Path.Combine(Subject, "[P1]罗小黑战记.mp4");
+
+        var result = BangumiOutputDirectoryResolver.Apply(savePath, Bangumi(4, 1733), Title, Deps(probe));
+
+        Assert.Equal(savePath, result);
+        Assert.Empty(probe.Moves);
+    }
+
+    [Fact]
+    public void KeepsWritingWhenTheCurrentSeasonIsUnknown()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        var deps = Deps(probe, _ => new PgcWork(4, 28198));
+        var savePath = Path.Combine(subject, "[P1]罗小黑战记.mp4");
+
+        var result = BangumiOutputDirectoryResolver.Apply(savePath, Bangumi(4, 0), Title, deps);
+
+        Assert.Equal(savePath, result);
+        Assert.Empty(probe.Moves);
+    }
+
+    [Fact]
+    public void ReusesAnExistingSeasonSuffixedDirectoryWithoutInspectingIt()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss28198"}""");
+        var suffixed = files.CreateDirectory(Title + "_1733");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        probe.Dirs.Add(suffixed);
+        var deps = Deps(probe, _ => new PgcWork(4, 28198));
+
+        var result = BangumiOutputDirectoryResolver.Apply(
+            Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(Path.Combine(suffixed, "[P1]罗小黑战记.mp4"), result);
+    }
+
+    [Fact]
+    public void SkipsTheNumberedDirectoryWhenItHoldsAnotherNonMovieSeason()
+    {
+        using var files = new MediaTestDirectory();
+        var subject = files.CreateDirectory(Title);
+        files.Write(Path.Combine(Title, "movie.mp4"), "x");
+        var numbered = files.CreateDirectory(Title + "1");
+        files.Write(Path.Combine(Title + "1", "bbdown.json"), """{"url":"https://www.bilibili.com/bangumi/play/ss9999"}""");
+        var probe = new FakeProbe();
+        probe.Dirs.Add(subject);
+        probe.Dirs.Add(numbered);
+        probe.Files[subject] = [Path.Combine(subject, "movie.mp4")];
+        probe.Durations[Path.Combine(subject, "movie.mp4")] = 7200;
+        var deps = Deps(probe, id => id == "ss9999" ? new PgcWork(4, 9999) : null);
+
+        var result = BangumiOutputDirectoryResolver.Apply(
+            Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4, 1733), Title, deps);
+
+        Assert.Equal(Path.Combine(subject + "_1733", "[P1]罗小黑战记.mp4"), result);
+    }
+
+    [Fact]
     public void RenamesARealDirectoryThroughTheRealProbe()
     {
         using var files = new MediaTestDirectory();
@@ -262,7 +366,7 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         var alternate = subject + "1";
         try
         {
-            var deps = new ResolverDependencies(RealDirectoryProbe.Instance, _ => 2);
+            var deps = new ResolverDependencies(RealDirectoryProbe.Instance, _ => new PgcWork(2, 28198));
 
             var result = BangumiOutputDirectoryResolver.Apply(
                 Path.Combine(subject, "[P1]罗小黑战记.mp4"), Bangumi(4), Title, deps);
@@ -293,9 +397,9 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         Assert.Equal(["a.mp4"], names);
     }
 
-    private static VInfo Bangumi(int showSeasonType) => NewInfo(Title, showSeasonType);
+    private static VInfo Bangumi(int showSeasonType, long seasonId = 0) => NewInfo(Title, showSeasonType, seasonId);
 
-    private static VInfo NewInfo(string title, int showSeasonType, bool isBangumi = true) => new()
+    private static VInfo NewInfo(string title, int showSeasonType, long seasonId = 0, bool isBangumi = true) => new()
     {
         Title = title,
         Desc = "",
@@ -303,10 +407,11 @@ public class BangumiOutputDirectoryResolverTests : IDisposable
         PubTime = 0,
         PagesInfo = [],
         IsBangumi = isBangumi,
-        ShowSeasonType = showSeasonType
+        ShowSeasonType = showSeasonType,
+        SeasonId = seasonId
     };
 
-    private static ResolverDependencies Deps(FakeProbe probe, Func<string, int?>? fetch = null) =>
+    private static ResolverDependencies Deps(FakeProbe probe, Func<string, PgcWork?>? fetch = null) =>
         new(probe, fetch ?? (_ => null));
 
     private static void AddFiles(FakeProbe probe, string dir, double seconds)
