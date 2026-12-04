@@ -86,12 +86,12 @@ internal sealed record ResolverDependencies(IDirectoryProbe Probe, Func<string, 
 /// <summary>
 /// 番剧/电影同名的输出目录分流。
 ///
-/// 背景: PGC 作品的 title 可以完全相同(罗小黑战记 ss28198 电影 / ss1733 国创),
-/// 默认模板都会落在同一个 "罗小黑战记" 目录里。
+/// 背景: PGC 作品的 title 可以完全相同(罗小黑战记 ss28198 电影 / ss1733 国创,
+/// 狮子王 ss46258 1994 版 / ss46289 2019 版), 默认模板都会落在同一个 "罗小黑战记" 目录里。
 /// 规则:
 ///   - 下载电影时若同名目录里是非电影作品, 电影改存 "原名1";
 ///   - 下载非电影作品时若同名目录里是电影, 先把该目录改名 "原名1", 新内容仍写 "原名";
-///   - 两边都是非电影但不是同一部(season_id 不同)时, 后来者写 "原名_{season_id}",
+///   - 两边是同一大类但不是同一部(season_id 不同)时, 后来者写 "原名_{season_id}",
 ///     由 BangumiDisplayNameFile 用 desktop.ini 让资源管理器仍显示 "原名";
 ///   - 判不出身份时不动目录, 避免把同一部作品拆成两个。
 /// 只对目录名正好等于清洗后 title 的主正片生效, 自定义 --file-pattern 与 sectionTitle 分P不参与。
@@ -157,27 +157,22 @@ internal static class BangumiOutputDirectoryResolver
         var existing = Detect(dir, dependencies);
         if (existing.Kind == BbContentKind.Unknown) return dir;
 
-        if (existing.Kind == current)
-        {
-            // 同类型: 电影互不拆; 非电影按 season_id 拆
-            return current == BbContentKind.Other
-                ? DifferentWorkDirectory(dir, existing, currentSeasonId)
-                : dir;
-        }
+        // 同类型: 电影之间也按 season_id 拆(狮子王 1994 / 2019 这种重拍片), 非电影同理
+        if (existing.Kind == current) return DifferentWorkDirectory(dir, existing, currentSeasonId);
 
         return current == BbContentKind.Movie
             ? MovieElsewhere(dir, currentSeasonId, dependencies)
             : OtherElsewhere(dir, existing, currentSeasonId, allowRename, dependencies);
     }
 
-    /// <summary>同名目录也是非电影: 是同一部就继续写, 不是同一部就退到 "原名_{season_id}"。</summary>
+    /// <summary>同名目录也是同一大类: 是同一部就继续写, 不是同一部就退到 "原名_{season_id}"。</summary>
     private static string DifferentWorkDirectory(string dir, DirInfo existing, long currentSeasonId)
     {
         if (!IsDifferentWork(existing.SeasonId, currentSeasonId)) return dir;
         return SuffixedDirectory(dir, currentSeasonId, existing.SeasonId);
     }
 
-    /// <summary>本次是电影、同名目录是非电影: 电影让位到 "原名1"; 那个名字也被另一部非电影占了就退到 "原名_{season_id}"。</summary>
+    /// <summary>本次是电影、同名目录是非电影: 电影让位到 "原名1"; 那里已被别的电影占了就退到 "原名_{season_id}"。</summary>
     private static string MovieElsewhere(string dir, long currentSeasonId, ResolverDependencies dependencies)
     {
         var alternate = dir + "1";
@@ -188,7 +183,13 @@ internal static class BangumiOutputDirectoryResolver
         }
 
         var alternateInfo = Detect(alternate, dependencies);
-        if (alternateInfo.Kind == BbContentKind.Movie) return alternate;
+        // "原名1" 里若是另一部电影(重拍片/续作), 照样要按 season_id 分开, 不能直接混写
+        if (alternateInfo.Kind == BbContentKind.Movie)
+        {
+            if (IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
+                return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
+            return alternate;
+        }
         if (alternateInfo.Kind == BbContentKind.Other && IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
             return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
 
@@ -227,6 +228,33 @@ internal static class BangumiOutputDirectoryResolver
             if (IsDifferentWork(alternateInfo.SeasonId, currentSeasonId))
                 return SuffixedDirectory(dir, currentSeasonId, alternateInfo.SeasonId);
             return alternate;
+        }
+
+        // "原名1" 里也是电影: 说明两部同名电影已经先分过流, 把原名下这部挪到它自己的 season 名, 本次内容占原名
+        if (alternateInfo.Kind == BbContentKind.Movie && existing.SeasonId > 0)
+        {
+            if (!allowRename) return dir;
+            var retired = dir + "_" + existing.SeasonId;
+            if (dependencies.Probe.DirectoryExists(retired))
+            {
+                LogWarn($"“{Path.GetFileName(retired)}” 已存在, 先不处理; 本次内容仍写入 “{Path.GetFileName(dir)}”");
+                return dir;
+            }
+            try
+            {
+                dependencies.Probe.MoveDirectory(dir, retired);
+                KindCache.TryRemove(dir, out _);
+                KindCache[retired] = existing;
+                // 挪过去的目录也要在资源管理器里显示原名
+                BangumiDisplayNameFile.Ensure(retired, Path.GetFileName(dir), null);
+                Log($"“{Path.GetFileName(dir)}” 已存放电影, 目录改名为 “{Path.GetFileName(retired)}”, 本次内容继续写入 “{Path.GetFileName(dir)}”");
+                return dir;
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"同名目录改名失败: {ex.Message}; 先不处理, 本次内容仍写入 “{Path.GetFileName(dir)}”");
+                return dir;
+            }
         }
 
         LogWarn($"“{Path.GetFileName(alternate)}” 已被其他内容占用, 先不处理; 本次内容仍写入 “{Path.GetFileName(dir)}”");
