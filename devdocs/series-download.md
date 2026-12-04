@@ -65,6 +65,10 @@
 
 子任务构造（`BuildChild`）：`parent.ForBatchVideo($"ss{seasonId}", workDir)`，写 `SelectPage = DescribePages(...)`、`SelectPageSpecified = true`。后者是必须的——不显式给 `-p` 时 `ss` 入口会被解析成"第一集"并只下一集。
 
+**`-S` 与 `-p` 互斥**：`SeriesBatchDownload.ValidateOptions` 在 `Program.ExecuteWorkAsync` 的入口校验（与 `SpaceBatchDownload.ValidateOptions` 同层），`SelectSeriesSpecified && SelectPageSpecified` 直接报错并提示把选集写进 `-S`。因此 `DescribePages` 里保留的全局 `-p` 回退只服务于 `ud -ns`——那条路径不设 `SelectSeries`，仍按 ud 的语义用 `-p`。UGC 分支原有的"忽略 -p"告警保留为兜底，正常走不到。
+
+**选轨与交互**：`-S` 下 `--interactive`、`--select-video`/`--select-audio`/`--select-subtitle` 都可用。`ForBatchVideo` 出于通用批量（UP 投稿逐个下载）的安全会清空三张选轨表，`BuildChild`/`BuildUgcChild` 再把它们按浅拷贝带回去；P 号按每个子任务自己的分P计——PGC 子任务是一季，P 号即这一季的集号，同一份选择套到本次选中的每一季；UGC 子任务是单个视频，P 号是它自己的分P。`--interactive` 本身随 `MemberwiseClone` 保留，`Program.DownloadPageAsync` 只在某P没有显式轨道时才提问。
+
 ## 系列目录的 bbdownt.json
 
 与季目录那份完全分开，`kind` 为 `"series"`：
@@ -151,7 +155,7 @@ BBDownT ud . --new-seasons
 
 ### 输出与命名
 
-UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`RunUgcAsync` 开头判断）。分区目录下平铺视频文件，不建视频目录：
+UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头判断）；全局 `-p` 已由入口的 `-S`/`-p` 互斥检查拒绝，`RunUgcAsync` 里的忽略告警仅作兜底。分区目录下平铺视频文件，不建视频目录：
 
 ```
 高中数学大合集/
@@ -206,15 +210,15 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - 电影与动画同名时沿用既有的 `BangumiOutputDirectoryResolver` 分流（电影落 `罗小黑战记1`），`-S` 不新增改名逻辑，`dir` 记分流后的真实目录名。
 - 已存在系列目录只扫工作目录的直接子目录，不递归；系列目录在别处时仍需模板写明 `<seriesTitle>`。
 - UGC 只认单视频链接；合集页链接不进入 `-S`。没有分区的合集直接拒绝。
-- UGC 模式不吃 `-M`/`-F`，也不支持按视频级筛选（只能按分区选），分区内多P无法只取某几个分P。
+- UGC 模式不吃 `-M`/`-F`，也不支持按视频级筛选（只能按分区选），分区内多P无法只取某几个分P；`-p` 与 `-S` 互斥，在入口就被拒绝。
 - `ud -ns/--new-seasons` 依赖新版 `-S` 写下的 `sourceUrl` 与 `seasons[]`；只有 `kind:"series"` 与 `seriesTitle` 的旧 json 会被告警跳过，需重新用一次 `-S` 补写。
 
 ## 验证
 
-- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量、默认模板兜底建目录、平铺季搬迁、非本季不动、同名换名）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定、`-ns`/`--new-seasons` 绑定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1249 通过，5 跳过，0 失败。
+- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量、默认模板兜底建目录、平铺季搬迁、非本季不动、同名换名）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、`-S`/`-p` 互斥、选轨与 `-ia` 透传、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定、`-ns`/`--new-seasons` 绑定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1292 通过，5 跳过，0 失败。
 - 干跑：`ep789546`（明日方舟，12 季）与 `ep32374`（罗小黑战记，3 季）的 `-S ALL` 列表正确；`-S "罗小黑战记"` 报多义并列出 1733/28198；`-S "不存在的季"` 列出全部候选；`--only-show-info` 不创建目录、不写 json。
 - 已有系列目录：临时目录预置 `我的明日方舟/bbdownt.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdownt.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不会被当成系列容器，另建 `<系列名>_series`。
-- UGC 干跑：`BV1NGxxzhEka`（一数「高中数学大合集」，`ugc_season 1533671`，10 分区 190 集）的 `-S ALL` 列出 10 分区 190 视频；`-S "函数=1-3" -M "x/<videoTitle>" -p 2` 告警忽略模板与 `-p`，列出 `[P17]1`、`[P18]2`、`[P19]3`。
+- UGC 干跑：`BV1NGxxzhEka`（一数「高中数学大合集」，`ugc_season 1533671`，10 分区 190 集）的 `-S ALL` 列出 10 分区 190 视频；`-S "函数=1-3" -M "x/<videoTitle>"` 告警忽略模板，列出 `[P17]1`、`[P18]2`、`[P19]3`；同一命令再给 `-p 2` 会被入口校验直接拒绝。
 - UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdownt.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdownt.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
 - UGC 自动发现：分区清单只记 1 个来源时 `ud 高中数学大合集 --json-only` 报"分区 函数 发现 23 个新视频"，从 `[P18]2` 起按当前序号逐个登记进 `sources[]`；`--danmaku-only` 等独占刷新不触发发现。
 - 父目录：把 PGC 系列目录、UGC 合集目录与普通番剧目录放在同一父目录，`ud .` 展开成 3 个目标（季/分区/普通目录）全部成功。
@@ -222,4 +226,5 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - 新季边界：`ud . -ns` 在父目录报"系列 明日方舟 没有新季"；`source:"ugc"` 的系列 json 不发菜单请求；无 `seasons[]` 的旧 json 报"无法区分新季与全部季"；`--json-only` 与根命令使用 `-ns/--new-seasons` 均被拒绝。
 - 默认模板（不给 `-M`）：`%TEMP%\def1` 预置平铺的 `小刻的画图写话 中配版/bbdownt.json`（`seasonId 46628`），`-S "小刻的画图写话 中配版=1" -q 360P ep785614` 自动建 `明日方舟/`、把平铺季目录并入、写出含 12 季的系列 json，产物落 `明日方舟/小刻的画图写话 中配版/[P1]1 被遗弃的磐蟹.mp4`；随后删掉 `seasonId 46627` 再跑 `ud . -ns --only-show-info`，从父目录报"发现 1 个新季: 小刻的画图写话(season 46627)"并只展示、不落盘。
 - 显式模板：`-S "小刻的画图写话 中配版=1" -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"`（或只给 `-F`）不再自动插系列层，报"显式指定的 -F/-M 里没有 <seriesTitle> 目录层"，产物直接平铺到工作目录、不写系列 json；默认模板同一命令仍落 `明日方舟/`。
-- 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）。
+- 互斥与选轨：`-S "小刻的画图写话 中配版=1" -p 2 --only-show-info ep785614` 报"-S/--select-series 与 -p/--select-page 不能同时使用"；去掉 `-p`、加 `--select-video "1:5"` 后实际选中第 6 条流（`360P AVC`，索引 5），证明选择已带进季子任务；`-ia --select-video "1:5"` 不再弹轨道提问，直接用显式选择。
+- 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）；`ud -ns` 与 `-p` 的既有行为未重跑真实目录验收（单测覆盖 `DescribePages` 回退）。

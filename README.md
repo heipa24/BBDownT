@@ -143,11 +143,13 @@ Options:
                                                                <apiType>: API类型(TV/APP/INTL/WEB)
   
                                                                默认为: <videoTitle>
+                                                               当启用 -S(按系列下载)时默认为: <seriesTitle>/<videoTitle>
   -M, --multi-file-pattern <multi-file-pattern>                使用内置变量自定义多P存储文件名:
   
                                                                默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
+                                                               当启用 -S(按系列下载)时默认为: <seriesTitle>/<videoTitle>/[P<pageNumber>]<pageTitle>
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)
-  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集 且未给 -p 时下载整季/整个分区
+  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
   -ua, --user-agent <user-agent>                               指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent
@@ -681,7 +683,9 @@ BBDownT "https://www.bilibili.com/bangumi/play/ep789546" -S "黎明前奏 日配
 
 **名称两种写法都认**：菜单上的短名（`seasons[].season_title`，如"黎明前奏 日配版"）和完整作品名（单季接口的 `title`，如"明日方舟：黎明前奏"）。短名先匹配，没命中才逐季补查 `title`。短名和完整名同时命中多季时报错并列出候选，不做静默选择。
 
-**每季独立的 `-p`**：`季名=选集`，逗号分隔多项，项内用 `=` 分栏而不是空格——空格会让 `-S` 提前结束、后面的词被当成新参数。优先级是 项内选集 > 全局 `-p` > 全部正片。所以不带 `-p` 的季默认下整季正片，不会退化成第 1 集。
+**每季独立的选集**：`季名=选集`，逗号分隔多项，项内用 `=` 分栏而不是空格——空格会让 `-S` 提前结束、后面的词被当成新参数。不给 `=选集` 的季下整季正片，不会退化成第 1 集。`-S` 与 `-p/--select-page` 互斥：`-p` 是单视频/`ud` 的分P选择，系列模式要选集就写进 `-S` 的值里，同时给会直接报错。
+
+**选轨**：`-S` 下 `--interactive`、`--select-video`/`--select-audio`/`--select-subtitle` 都可用，P 号按每一季自己的集号计——同一份选择会套到本次选中的每一季（例如 `--select-video "1:5;2:5"` 表示每季第 1、2 集用第 5 条视频流）。显式给了某P的轨道就不再对该P提问；`--interactive` 只在没有显式轨道的分P上逐个询问。
 
 **目录结构**：分两种情况。
 

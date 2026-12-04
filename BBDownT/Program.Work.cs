@@ -14,6 +14,8 @@ partial class Program
     {
         var validationError = SpaceBatchDownload.ValidateOptions(option);
         if (validationError is not null) throw new ArgumentException(validationError);
+        if (SeriesBatchDownload.ValidateOptions(option) is { } seriesError)
+            throw new ArgumentException(seriesError);
         // --apply-metadata 按目录扫描 sidecar 并发写回, --export-metadata-local 按目录扫描视频文件读元数据,
         // 两者都与"给出一个视频链接"的正常入口语义不符, 它们在 UpdateDownloaded.RunAsync 里分派,
         // 走到这里说明用户漏写了 ud。

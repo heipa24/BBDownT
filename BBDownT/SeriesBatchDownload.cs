@@ -28,6 +28,15 @@ internal static class SeriesBatchDownload
         && !SeriesOutputPlan.UsesSeriesTitle(option.FilePattern)
         && !SeriesOutputPlan.UsesSeriesTitle(option.MultiFilePattern);
 
+    /// <summary>
+    /// -S 的选集写在值里(季名=选集), 与全局 -p 是两套语义; 同时给会让"哪一季下几集"变得不可预测,
+    /// 因此直接拒绝。ud -ns 不带 -S, 仍可沿用 ud 的 -p。
+    /// </summary>
+    internal static string? ValidateOptions(MyOption option) =>
+        option.SelectSeriesSpecified && option.SelectPageSpecified
+            ? "-S/--select-series 与 -p/--select-page 不能同时使用: 每个季的选集请写进 -S 的值, 如 -S \"季名=1-3\""
+            : null;
+
     internal static async Task RunAsync(MyOption parent, VInfo info, DownloadTask? relatedTask = null)
     {
         // 课程也把 IsBangumi/IsCheese 同时置真, 因此不能靠 IsCheese 区分;
@@ -298,6 +307,11 @@ internal static class SeriesBatchDownload
         child.MultiFilePattern = UgcSeriesPlan.MultiPagePattern(video.GlobalIndex, video.LocalIndex);
         child.SelectPage = "ALL";
         child.SelectPageSpecified = true;
+        // 选轨表按 P 号索引; 合集里每个视频各自成一个子任务, P 号就是它自己的分P。
+        // ForBatchVideo 出于通用批量的安全默认清空选轨, 系列/合集流程显式带回去。
+        child.SelectVideoByPage = new Dictionary<int, int>(parent.SelectVideoByPage);
+        child.SelectAudioByPage = new Dictionary<int, int>(parent.SelectAudioByPage);
+        child.SelectSubtitleByPage = new Dictionary<int, HashSet<string>>(parent.SelectSubtitleByPage);
         child.SelectSeries = null;
         child.SelectSeriesSpecified = false;
         child.BbdowntJsonDir = sectionDir;
@@ -307,7 +321,7 @@ internal static class SeriesBatchDownload
     }
 
     /// <summary>
-    /// 子任务: ss 入口 + 显式选集。选集优先级 项内=选集 > 全局 -p > ALL。
+    /// 子任务: ss 入口 + 显式选集。选集优先级 项内=选集 > 全局 -p(仅 ud -ns, -S 已与 -p 互斥) > ALL。
     /// SelectPageSpecified 必须为真, 否则 ss 会被解析成"第一集"并只下一集。
     /// </summary>
     internal static MyOption BuildChild(MyOption parent, SeriesTarget target, string workDir, string seriesTitle)
@@ -315,6 +329,11 @@ internal static class SeriesBatchDownload
         var child = parent.ForBatchVideo($"ss{target.Season.SeasonId}", workDir);
         child.SelectPage = DescribePages(target.Pages, parent);
         child.SelectPageSpecified = true;
+        // 选轨表按 P 号索引: 子任务就是一季, P 号即这一季的集号, 同一份选择套到本次选中的每一季。
+        // ForBatchVideo 出于通用批量的安全默认清空选轨, 系列流程显式带回去。
+        child.SelectVideoByPage = new Dictionary<int, int>(parent.SelectVideoByPage);
+        child.SelectAudioByPage = new Dictionary<int, int>(parent.SelectAudioByPage);
+        child.SelectSubtitleByPage = new Dictionary<int, HashSet<string>>(parent.SelectSubtitleByPage);
         // ForBatchVideo 已经清空, 这里再写一次表达意图: 子任务只是一季, 不能再展开系列
         child.SelectSeries = null;
         child.SelectSeriesSpecified = false;
@@ -323,6 +342,9 @@ internal static class SeriesBatchDownload
         return child;
     }
 
+    /// <summary>
+    /// 全局 -p 的回退只服务于 ud -ns(它的父选项来自 ud); -S 根命令与 -p 互斥, 由 ValidateOptions 拒绝。
+    /// </summary>
     internal static string DescribePages(string? pages, MyOption parent) =>
         pages ?? (parent.SelectPageSpecified && !string.IsNullOrWhiteSpace(parent.SelectPage) ? parent.SelectPage : "ALL");
 

@@ -39,6 +39,58 @@ public class SeriesBatchDownloadTests : IDisposable
     }
 
     [Fact]
+    public void BuildChild_CarriesTrackSelectionsAndInteractive()
+    {
+        var parent = new MyOption
+        {
+            Url = "https://www.bilibili.com/bangumi/play/ep789546",
+            SelectSeries = "ALL",
+            SelectSeriesSpecified = true,
+            Interactive = true
+        };
+        parent.SelectVideoByPage[1] = 3;
+        parent.SelectAudioByPage[1] = 2;
+        parent.SelectSubtitleByPage[1] = new HashSet<string>(StringComparer.Ordinal) { "zh-Hans" };
+        var target = new SeriesTarget(
+            new PgcSeasonRef(46628, "小刻的画图写话 中配版", 4),
+            new PgcSeasonDetail(46628, "小刻的画图写话 中配版", "小刻的画图写话 中配版", 21128787),
+            "1");
+
+        var child = SeriesBatchDownload.BuildChild(parent, target, @"C:\work", "明日方舟");
+
+        Assert.True(child.Interactive);
+        Assert.Equal(3, child.SelectVideoByPage[1]);
+        Assert.Equal(2, child.SelectAudioByPage[1]);
+        Assert.Contains("zh-Hans", child.SelectSubtitleByPage[1]);
+    }
+
+    [Fact]
+    public void ValidateOptions_RejectsSelectPageWithSelectSeries()
+    {
+        Assert.Null(SeriesBatchDownload.ValidateOptions(new MyOption
+        {
+            SelectSeries = "ALL",
+            SelectSeriesSpecified = true
+        }));
+        Assert.Null(SeriesBatchDownload.ValidateOptions(new MyOption
+        {
+            SelectPage = "1",
+            SelectPageSpecified = true
+        }));
+
+        var error = SeriesBatchDownload.ValidateOptions(new MyOption
+        {
+            SelectSeries = "ALL",
+            SelectSeriesSpecified = true,
+            SelectPage = "1",
+            SelectPageSpecified = true
+        });
+
+        Assert.NotNull(error);
+        Assert.Contains("-p", error);
+    }
+
+    [Fact]
     public void DescribePages_FallsBackToGlobalPageThenAll()
     {
         Assert.Equal("1-2", SeriesBatchDownload.DescribePages("1-2", new MyOption()));

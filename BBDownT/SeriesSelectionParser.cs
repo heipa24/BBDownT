@@ -5,7 +5,7 @@ namespace BBDownT;
 
 /// <summary>
 /// -S 里的一项: 季名 + 该项自己的选集。Pages 为 null 表示"没写 =选集",
-/// 由调用方按 全局 -p > ALL 的顺序补默认。
+/// 由调用方补默认: -S 根命令用 ALL(与 -p 互斥), ud -ns 仍按 全局 -p > ALL。
 /// </summary>
 internal sealed record SeriesPick(string Name, string? Pages);
 
