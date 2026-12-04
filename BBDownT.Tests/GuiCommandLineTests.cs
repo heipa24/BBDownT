@@ -99,7 +99,8 @@ public class GuiCommandLineTests
         var built = GuiCommandLine.Build(request, out var error);
 
         Assert.Null(error);
-        Assert.Equal(["fixture", "--select-series", "ALL", "--select-video", "1:3"], built!.Argv);
+        Assert.Equal(["fixture", "-S", "ALL", "--select-video", "1:3"], built!.Argv);
+        Assert.Equal("BBDownT fixture -S ALL --select-video 1:3", built.Echo);
     }
 
     [Fact]

@@ -57,7 +57,7 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 `GuiCommandLine.Build` 是唯一知道字段怎么变参数的地方，`/api/validate` 与 `/api/run` 共用它，所以预览与执行不会漂移。
 
 - 布尔：与默认值相同则**不写**；不同则写 `--name`（开）或 `--name=false`（关）。
-- 字符串/数字：空值不写；否则 `--name value`。
+- 字符串/数字：空值不写；否则 `--name value`；`select-page`/`select-series` 固定写成 `-p`/`-S`，预览与执行一致。
 - 只允许 `ud` 的参数在 `download` 下直接报错；`interactive`/`video-only`/`audio-only`/`sub-only`/`cover-only`/`download-all` 在 `ud` 下直接报错（与 `UpdateDownloaded.Validate` 一致，但提前在页面拦住）。
 - `--update`/`--migrate` 必须单独使用，任何参数或选轨都拒绝。
 - 校验：`rootCommand.Parse(argv)`，把 `Errors` 原样回给页面。连字符写法、枚举、互斥规则全由命令树负责，页面不复制一套规则。

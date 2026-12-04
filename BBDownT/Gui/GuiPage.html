@@ -187,6 +187,7 @@
       <div class="row">
         <h2 style="margin:0">系列 / 合集分区</h2>
         <span class="muted">勾选后生成 -S</span>
+        <span id="series-count" class="muted"></span>
       </div>
       <div id="series" class="list"></div>
       <div class="inline">
@@ -508,7 +509,14 @@ function updatePagesCount() {
   if (!state.parsed?.pages.length) { label.textContent = ''; return; }
   const total = state.parsed.pages.length;
   const selected = state.pagesTouched ? state.pages.size : total;
-  label.textContent = `已选 ${selected}/${total}`;
+  const locked = !!($('#series-manual')?.value.trim()) || state.series.size > 0;
+  label.textContent = `已选 ${selected}/${total}${locked ? '（-S 不参与）' : ''}`;
+}
+
+function updateSeriesCount() {
+  const label = $('#series-count');
+  if (!label) return;
+  label.textContent = state.series.size ? `已选 ${state.series.size} 项` : '';
 }
 
 function renderPages() {
@@ -809,6 +817,8 @@ function updatePageLock() {
   // 只禁用分P自己的勾选框; 选轨面板里的 radio/checkbox 在 -S 下仍要能操作。
   $$('#pages .page > input[type="checkbox"]').forEach(box => box.disabled = locked);
   $$('#pages-buttons button').forEach(button => button.disabled = locked);
+  updatePagesCount();
+  updateSeriesCount();
 }
 
 /* ---------- 请求收集 ---------- */

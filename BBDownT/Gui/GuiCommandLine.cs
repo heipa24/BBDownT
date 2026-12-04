@@ -116,8 +116,13 @@ internal static class GuiCommandLine
                 continue;
             }
             if (string.IsNullOrWhiteSpace(value)) continue;
-            // 分P选择统一写成 -p, 与 README/CLI 示例一致; argv 本身也用它, 预览不会和执行脱节。
-            argv.Add(info.Name == "select-page" ? "-p" : "--" + info.Name);
+            // 分P/系列选择统一写成 -p/-S, 与 README/CLI 示例一致; argv 本身也用它, 预览不会和执行脱节。
+            argv.Add(info.Name switch
+            {
+                "select-page" => "-p",
+                "select-series" => "-S",
+                _ => "--" + info.Name
+            });
             argv.Add(value);
         }
 
