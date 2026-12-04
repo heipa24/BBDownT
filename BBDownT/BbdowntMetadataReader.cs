@@ -18,6 +18,11 @@ internal sealed record BbdowntSource(string Bvid, string Url, string Title, IRea
     int GlobalIndex = 0, int LocalIndex = 0);
 
 /// <summary>
+/// 系列清单(kind="series")里的一个季。dir/title 可能缺失(未下载过的季只有菜单短名)。
+/// </summary>
+internal sealed record BbdowntSeason(long SeasonId, string? MenuTitle, string? Title, string? Dir, string? State);
+
+/// <summary>
 /// 一个输出目录的 bbdownt.json 快照。
 /// SeasonId/ShowSeasonType 是后续版本才写入的: 旧文件没有这两个键时都是 0, 调用方应回退到反查接口。
 /// </summary>
@@ -37,7 +42,9 @@ internal sealed record BbdowntMetadata(
     string? Title = null,
     IReadOnlyList<BbdowntSource>? Sources = null,
     int GlobalIndex = 0,
-    int LocalIndex = 0);
+    int LocalIndex = 0,
+    string? SourceUrl = null,
+    IReadOnlyList<BbdowntSeason>? Seasons = null);
 
 /// <summary>
 /// 读取 bbdownt.json。与写出端(Program.WriteBbdowntMetadata)一样走 JsonNode DOM, 不引入序列化上下文。
@@ -75,7 +82,8 @@ internal static class BbdowntMetadataReader
             return new BbdowntMetadata(dir, url ?? "", ReadString(root, "selectPage"), ReadString(root, "danmakuFormats"), pages,
                 ReadLong(root, "seasonId"), ReadInt(root, "showSeasonType"), kind,
                 ReadLong(root, "seriesId"), ReadString(root, "seriesTitle"),
-                ReadString(root, "source"), ReadLong(root, "sectionId"), ReadString(root, "title"), sources);
+                ReadString(root, "source"), ReadLong(root, "sectionId"), ReadString(root, "title"), sources,
+                0, 0, ReadString(root, "sourceUrl"), ReadSeasons(root["seasons"] as JsonArray));
         }
         catch (Exception)
         {
@@ -116,6 +124,21 @@ internal static class BbdowntMetadataReader
                 ReadInt(source, "globalIndex"), ReadInt(source, "localIndex")));
         }
         return sources;
+    }
+
+    private static IReadOnlyList<BbdowntSeason> ReadSeasons(JsonArray? array)
+    {
+        var seasons = new List<BbdowntSeason>();
+        if (array is null) return seasons;
+        foreach (var node in array)
+        {
+            if (node is not JsonObject season) continue;
+            var seasonId = ReadLong(season, "seasonId");
+            if (seasonId <= 0) continue;
+            seasons.Add(new BbdowntSeason(seasonId, ReadString(season, "menuTitle"), ReadString(season, "title"),
+                ReadString(season, "dir"), ReadString(season, "state")));
+        }
+        return seasons;
     }
 
     private static string? ReadString(JsonObject obj, string key) =>

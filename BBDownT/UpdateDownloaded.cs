@@ -52,6 +52,15 @@ internal static class UpdateDownloaded
             return "--json-only 只更新 bbdownt.json, 不能与三个 sidecar 开关同时使用";
         if (option.MetadataApply && option.SkipMux)
             return "--apply-metadata 的作用就是重新封装写回, 不能与 --skip-mux 同时使用";
+        if (option.NewSeasons)
+        {
+            if (option.JsonOnly)
+                return "--new-seasons 要下载并登记新季, 不能与 --json-only 同时使用";
+            if (option.DanmakuOnly || option.MetadataOnly || option.MetadataExport
+                || option.MetadataExportLocal || option.MetadataApply)
+                return "--new-seasons 要下载并登记新季, 不能与只刷新已下载产物的 "
+                    + "--danmaku-only/--metadata-only/--export-metadata/--export-metadata-local/--apply-metadata 同时使用";
+        }
         if (option.ConcurrentMux is < 1 or > 16)
             return $"--concurrent-mux 取值范围为 1-16, 当前为 {option.ConcurrentMux}";
         return null;
@@ -386,16 +395,37 @@ internal static class UpdateDownloaded
         Log($"追更扫描根目录: {targets.ExecDir}");
         var found = Scan(targets, parent).ToList();
         await DiscoverUgcAdditionsAsync(targets, parent, found);
-        if (found.Count == 0)
+        // 新季发现只对系列清单: 菜单里有而 seasons[] 里没有的季。放在 found 之前下载:
+        // 新季是整季, 先跑完主体再补旧产物, 中断时已下完的季都已登记。
+        var newSeasons = parent.NewSeasons
+            ? await SeriesNewSeasons.DiscoverAsync(scanDir, parent)
+            : [];
+        if (found.Count == 0 && newSeasons.Count == 0)
         {
             Log(parent.JsonOnly
                 ? "未找到可迁移的目录: 目录下存在 bbdownt.json 就会被处理, 迁移不受\"当初按全集下载\"的限制。"
                 : IsArtifactOnlyUpdate(parent)
                     ? "未找到可刷新的目录: 需要存在 bbdownt.json 且其中记载了至少一个分P。"
-                    : "未找到可追更的目录: 需要存在 bbdownt.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 或 -dd 可放宽筛选。");
+                    : parent.NewSeasons
+                        ? "未找到可追更的目录, 也没有发现新季: 需要存在 bbdownt.json, 且当初是分P数大于1 或 -p ALL 下载; "
+                          + "新季发现还要求系列清单里有 sourceUrl 与 seasons[]。"
+                        : "未找到可追更的目录: 需要存在 bbdownt.json, 且当初是分P数大于1 或 -p ALL 下载; 加 -p ALL 或 -dd 可放宽筛选。");
             return;
         }
 
+        // 季目录已经躺在盘上、清单却还没登记(上一轮下到一半中断): Scan 已经把它当普通目录收进来了,
+        // 这里把它摘掉, 免得同一季在新季循环和追更循环里各跑一遍。
+        if (newSeasons.Count > 0)
+        {
+            var justDownloaded = newSeasons
+                .Select(job => (Dir: Path.GetFullPath(job.SeriesDir), job.Target.Season.SeasonId))
+                .ToHashSet();
+            found.RemoveAll(metadata => metadata.SeasonId > 0
+                && Path.GetDirectoryName(Path.GetFullPath(metadata.Dir)) is { } seriesDir
+                && justDownloaded.Contains((seriesDir, metadata.SeasonId)));
+        }
+
+        var total = found.Count + newSeasons.Count;
         var wait = delay ?? (milliseconds => Task.Delay(milliseconds, CallCancel.Token));
         var failed = 0;
         var done = 0;
@@ -403,10 +433,50 @@ internal static class UpdateDownloaded
         var stopwatch = Stopwatch.StartNew();
         try
         {
+            for (var index = 0; index < newSeasons.Count; index++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (done > 0 && parent.DelayPerVideo > 0) await wait(checked(parent.DelayPerVideo * 1000));
+
+                var job = newSeasons[index];
+                var seasonId = job.Target.Season.SeasonId;
+                var title = job.Target.Detail.Title;
+                Log($"新季 {index + 1}/{newSeasons.Count}: {job.SeriesTitle} / {title} (season {seasonId}), "
+                    + $"选集 {SeriesBatchDownload.DescribePages(job.Target.Pages, parent)}");
+                try
+                {
+                    await run(SeriesBatchDownload.BuildChild(parent, job.Target, job.SeriesDir, job.SeriesTitle));
+                    SeriesMetadata.UpdateSeason(job.SeriesDir, seasonId, SeriesMetadata.StateDone,
+                        SeriesBatchDownload.FindSeasonDirectory(job.SeriesDir, seasonId)
+                        ?? SeriesOutputPlan.Clean(title), title);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception failure)
+                {
+                    failed++;
+                    LogError($"新季下载失败 {job.SeriesTitle} / {title} (season {seasonId}): "
+                        + (Config.DEBUG_LOG ? failure.ToString() : failure.Message));
+                    // 失败也登记, 免得下次被当成"还没发现的季"再猜一遍目录名
+                    try
+                    {
+                        SeriesMetadata.UpdateSeason(job.SeriesDir, seasonId, SeriesMetadata.StateFailed,
+                            SeriesOutputPlan.Clean(title), title);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogWarn($"更新系列 bbdownt.json 失败: {ex.Message}");
+                    }
+                }
+                done++;
+            }
+
             for (var index = 0; index < found.Count; index++)
             {
                 cancel.ThrowIfCancellationRequested();
-                if (index > 0 && parent.DelayPerVideo > 0) await wait(checked(parent.DelayPerVideo * 1000));
+                if (done > 0 && parent.DelayPerVideo > 0) await wait(checked(parent.DelayPerVideo * 1000));
 
                 var metadata = found[index];
                 var scope = parent.JsonOnly
@@ -415,7 +485,7 @@ internal static class UpdateDownloaded
                         ? $"已记载分P {string.Join(',', metadata.Pages.Select(p => p.Page))}"
                         : "全集";
                 var danmaku = parent.JsonOnly ? "不涉及" : WillRefreshDanmaku(parent, metadata) ? "刷新" : "跳过";
-                Log($"追更 {index + 1}/{found.Count}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
+                Log($"追更 {newSeasons.Count + index + 1}/{total}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
                 try
                 {
                     await run(BuildChild(parent, metadata, targets.ExecDir));
@@ -440,15 +510,16 @@ internal static class UpdateDownloaded
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             // 中断不是失败: 已追更的目录都已落盘, 剩下的一个都没被碰过
-            Log($"已中断：追更完成 {done}/{found.Count} 个目录，剩余 {found.Count - done} 个未处理"
+            Log($"已中断：追更完成 {done}/{total} 项，剩余 {total - done} 个未处理"
                 + "，重跑同一条 ud 即从断点继续"
                 + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
             throw;
         }
 
-        Log($"追更完成：共 {found.Count} 个目录，成功 {found.Count - failed}，失败 {failed}"
+        Log($"追更完成：共 {total} 项(新季 {newSeasons.Count}, 已下载目录 {found.Count})，"
+            + $"成功 {total - failed}，失败 {failed}"
             + $"，耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
         if (failed > 0)
-            throw new InvalidOperationException($"追更完成，其中 {failed}/{found.Count} 个目录失败；详情见前面的失败记录");
+            throw new InvalidOperationException($"追更完成，其中 {failed}/{total} 项失败；详情见前面的失败记录");
     }
 }

@@ -58,6 +58,11 @@ internal class MyOption
     /// </summary>
     public bool JsonOnly { get; set; }
     /// <summary>
+    /// ud 专用: 重新读系列菜单, 把清单里还没有的季按 -S 的方式下载并登记。
+    /// 只对 kind="series" 的 PGC 系列目录生效; 与仅刷新产物的选项互斥。
+    /// </summary>
+    public bool NewSeasons { get; set; }
+    /// <summary>
     /// json-only 模式的写出目录: ud 场景由 BuildChild 直通 bbdownt.json 所在目录, 免疫文件名模板漂移。
     /// 不来自命令行, 故 internal 不进 API JSON。
     /// </summary>
@@ -168,6 +173,8 @@ internal class MyOption
         copy.UpdateRecordedFiles = null;
         copy.BbdowntJsonDir = null;
         copy.Partition = null;
+        // 新季发现只属于本次 ud 调度, 子任务自己就是一个季, 不能再递归发现
+        copy.NewSeasons = false;
         // 系列选择不随批量复制扩散: 子任务自己就是一季, 再带 -S 会递归展开
         copy.SelectSeries = null;
         copy.SelectSeriesSpecified = false;

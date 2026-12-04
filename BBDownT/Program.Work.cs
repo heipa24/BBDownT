@@ -20,6 +20,8 @@ partial class Program
         if (option.MetadataApply || option.MetadataExportLocal)
             throw new ArgumentException("--apply-metadata 与 --export-metadata-local 只能与 update-downloaded(ud) 配合使用: "
                 + "它们按目录扫描整个目录树, 不接受视频链接");
+        if (option.NewSeasons)
+            throw new ArgumentException("--new-seasons 只能与 update-downloaded(ud) 配合使用: 它按系列目录重读菜单, 不接受视频链接");
         // 阶段边界: 失败补打只覆盖当前视频/任务, 不带入上一个任务的调试信息
         Logger.ClearRecentDebugLines();
         var prepared = await (prepare ?? PrepareVideoAsync)(option);
