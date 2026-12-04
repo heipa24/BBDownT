@@ -510,13 +510,25 @@ function updatePagesCount() {
   const total = state.parsed.pages.length;
   const selected = state.pagesTouched ? state.pages.size : total;
   const locked = !!($('#series-manual')?.value.trim()) || state.series.size > 0;
-  label.textContent = `已选 ${selected}/${total}${locked ? '（-S 不参与）' : ''}`;
+  if (locked) {
+    label.textContent = `已选 ${selected}/${total}（-S 不参与）`;
+    return;
+  }
+  const manual = $('#page-manual')?.value.trim() || '';
+  label.textContent = manual
+    ? `手填 -p（覆盖分P勾选）`
+    : `已选 ${selected}/${total}`;
 }
 
 function updateSeriesCount() {
   const label = $('#series-count');
   if (!label) return;
-  label.textContent = state.series.size ? `已选 ${state.series.size} 项` : '';
+  const manual = $('#series-manual')?.value.trim() || '';
+  if (manual) {
+    label.textContent = state.series.size ? `手填 -S（覆盖 ${state.series.size} 项勾选）` : '手填 -S';
+  } else {
+    label.textContent = state.series.size ? `已选 ${state.series.size} 项` : '';
+  }
 }
 
 function renderPages() {
@@ -1114,7 +1126,7 @@ async function init() {
     $('#parse-info').textContent = '';
     schedulePreview('download');
   });
-  $('#page-manual').addEventListener('input', () => schedulePreview('download'));
+  $('#page-manual').addEventListener('input', () => { updatePagesCount(); schedulePreview('download'); });
   $('#series-manual').addEventListener('input', () => { updatePageLock(); schedulePreview('download'); });
 
   $('#parse-btn').addEventListener('click', async () => {
