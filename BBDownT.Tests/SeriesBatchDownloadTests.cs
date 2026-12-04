@@ -49,6 +49,25 @@ public class SeriesBatchDownloadTests : IDisposable
         Assert.Equal("ALL", SeriesBatchDownload.DescribePages(null, new MyOption()));
     }
 
+    /// <summary>只有 -F 与 -M 都用默认值时才由程序准备系列目录; 显式模板交给用户。</summary>
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData("", "", true)]
+    [InlineData("<videoTitle>", null, false)]
+    [InlineData(null, "<seasonTitle>/[P<pageNumber>]<pageTitle>", false)]
+    [InlineData("<seriesTitle>/<seasonTitle>/x", null, false)]
+    public void ShouldPrepareSeriesDirectory_OnlyForDefaultTemplates(string? filePattern, string? multiFilePattern,
+        bool expected)
+    {
+        var option = new MyOption
+        {
+            FilePattern = filePattern ?? "",
+            MultiFilePattern = multiFilePattern ?? ""
+        };
+
+        Assert.Equal(expected, SeriesBatchDownload.ShouldPrepareSeriesDirectory(option));
+    }
+
     [Fact]
     public void FindSeasonDirectory_UsesSeasonIdFromSeasonMetadata()
     {

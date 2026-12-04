@@ -103,8 +103,9 @@ internal static class CommandLineInvoker
         $"<publishDate>: 收藏夹/番剧/合集发布时间\r\n" + 
         $"<videoDate>: 视频发布时间(分p视频发布时间与<publishDate>相同)\r\n" + 
         $"<apiType>: API类型(TV/APP/INTL/WEB)\r\n\r\n" + 
-        $"默认为: {Program.SinglePageDefaultSavePath}\r\n");
-    private static readonly Option<string> MultiFilePattern = new(["--multi-file-pattern", "-M"], $"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n");
+        $"默认为: {Program.SinglePageDefaultSavePath}\r\n\r\n" +
+        "-S(按系列下载)时显式指定即视为自定义结构: 程序不再自动准备 <seriesTitle> 目录层, 需要系列目录请在模板里写 <seriesTitle>\r\n");
+    private static readonly Option<string> MultiFilePattern = new(["--multi-file-pattern", "-M"], $"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n\r\n-S(按系列下载)时显式指定即视为自定义结构: 程序不再自动准备 <seriesTitle> 目录层, 需要系列目录请在模板里写 <seriesTitle>");
     private static readonly Option<string> Host = new(["--host"], "指定BiliPlus host(使用BiliPlus需要access_token, 不需要cookie, 解析服务器能够获取你账号的大部分权限!)");
     private static readonly Option<string> EpHost = new(["--ep-host"], "指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)");
     private static readonly Option<string> TvHost = new(["--tv-host"], "自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)");

@@ -19,6 +19,15 @@ namespace BBDownT;
 /// </summary>
 internal static class SeriesBatchDownload
 {
+    /// <summary>
+    /// 是否由程序为 -S 准备系列目录: 只有 -F 与 -M 都用默认值时才。用户显式给了任一个模板,
+    /// 结构就归他管, 程序不再插层; 模板里写了 &lt;seriesTitle&gt; 的走 LocateSeriesDir, 不算兜底。
+    /// </summary>
+    internal static bool ShouldPrepareSeriesDirectory(MyOption option) =>
+        !option.HasCustomFilePattern && !option.HasCustomMultiFilePattern
+        && !SeriesOutputPlan.UsesSeriesTitle(option.FilePattern)
+        && !SeriesOutputPlan.UsesSeriesTitle(option.MultiFilePattern);
+
     internal static async Task RunAsync(MyOption parent, VInfo info, DownloadTask? relatedTask = null)
     {
         // 课程也把 IsBangumi/IsCheese 同时置真, 因此不能靠 IsCheese 区分;
@@ -50,19 +59,25 @@ internal static class SeriesBatchDownload
 
         var workDir = Path.GetFullPath(Environment.CurrentDirectory);
 
-        // 系列目录的三种来源:
-        // 1) 模板自己写了 <seriesTitle>: 按模板定位, 三层结构完全由用户控制;
-        // 2) 模板没写、但工作目录下已经有本系列的容器目录: 把下载并进去;
-        // 3) 模板没写、也没有容器目录: 在工作目录下准备 <seriesTitle>/, 并把此前平铺的
-        //    同系列季目录挪进去 —— 默认模板也该产出"系列/季"两层, 否则写不出系列清单,
-        //    ud -ns 就无从发现新季。
+        // 系列目录的四种来源, 关键是把"默认模板"与"用户显式模板"分开:
+        // 1) 模板自己写了 <seriesTitle>: 按模板定位, 结构完全由用户控制;
+        // 2) 用户显式给了 -F/-M 但没写 <seriesTitle>: 完全按模板平铺, 不自动插层、不写系列清单
+        //    —— 显式模板意味着结构由用户负责, 程序再插一层只会把产物放到他没写的位置;
+        // 3) 默认模板、且工作目录下已有本系列容器: 把下载并进去;
+        // 4) 默认模板、且没有容器: 准备 <seriesTitle>/, 并把此前平铺的同系列季目录挪进去 ——
+        //    默认模板该产出"系列/季"两层, 否则写不出系列清单, ud -ns 就无从发现新季。
         var usesSeriesLayer = SeriesOutputPlan.UsesSeriesTitle(parent.FilePattern)
             || SeriesOutputPlan.UsesSeriesTitle(parent.MultiFilePattern);
+        var autoSeriesDir = ShouldPrepareSeriesDirectory(parent);
         string? seriesDir;
         var download = parent;
         if (usesSeriesLayer)
         {
             seriesDir = LocateSeriesDir(parent, info, targets, seriesTitle);
+        }
+        else if (!autoSeriesDir)
+        {
+            seriesDir = null;
         }
         else
         {
@@ -87,6 +102,11 @@ internal static class SeriesBatchDownload
             if (usesSeriesLayer)
             {
                 LogWarn("模板里写了 <seriesTitle> 但拼不出样例路径, 本次不写系列级 bbdownt.json; 请检查模板");
+            }
+            else if (!autoSeriesDir)
+            {
+                LogWarn("显式指定的 -F/-M 里没有 <seriesTitle> 目录层, 本次按模板平铺, 不写系列级 bbdownt.json; "
+                    + "要由程序管理系列目录请不要给 -F/-M, 或在模板里写 <seriesTitle>");
             }
             else
             {

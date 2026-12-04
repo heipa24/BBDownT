@@ -41,13 +41,15 @@
 -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"
 ```
 
-模板没写 `<seriesTitle>` 时，程序会在工作目录下自动准备 `<seriesTitle>/`（见下文），默认模板也产出"系列/季"两层。
+不给 `-F`/`-M`（默认模板）时，程序会在工作目录下自动准备 `<seriesTitle>/`（见下文），默认模板也产出"系列/季"两层；显式给了模板则由用户负责结构。
 
 `SeriesOutputPlan.ApplyTemplateVariables` 是预替换：在模板交给 `Program.FormatSavePath` 之前，就把两个变量换成清洗过（`BangumiOutputDirectoryResolver.CleanTitle`，路径分隔符转 `_`）的字面量。所以它们不是 `FormatSavePath` 的新变量，对 `-F` 和 `-M` 都生效，普通下载不受影响（只有 `-S` 流程调用替换）。
 
 系列目录定位：`SampleSavePath` 用第一季 + 第一分P 生成一条样例保存路径，`LocateSeriesDirectory` 从样例文件名逐级向上找目录名等于 `seriesTitle` 的那一级。
 
-**模板没写 `<seriesTitle>`**：默认模板（`<videoTitle>/[P<pageNumber>]<pageTitle>`）不含系列层，`RunAsync` 按三级处理：
+**模板没写 `<seriesTitle>`**：这里必须区分"默认模板"与"用户显式模板"（`MyOption.HasCustomFilePattern` / `HasCustomMultiFilePattern`，判定收在 `SeriesBatchDownload.ShouldPrepareSeriesDirectory`）。
+
+不给 `-F`/`-M` 时（默认模板 `<videoTitle>/[P<pageNumber>]<pageTitle>`），程序负责系列层，`RunAsync` 按三级处理：
 
 1. `SeriesOutputPlan.FindExistingSeriesDirectory` 在工作目录（`Environment.CurrentDirectory`）的直接子目录里找本系列的容器目录，两级判定：
    - 目录的 `bbdownt.json` 是 `kind: "series"`，且 `seriesId` 相等（`seriesId` 缺失时退回 `seriesTitle` 相等）。目录被用户改过名也能找到，前缀用真实目录名。
@@ -55,7 +57,9 @@
 2. 命中后 `MyOption.WithTemplatePrefix` 把目录名并进 `-F`/`-M` 前缀（模板为空时以 `Program` 的默认模板为底再拼），子任务照常走原有链路；`seriesDir` 也指向该目录，`SeriesMetadata.Initialize` 接着写清单，已有季条目与未知键保留。绝对路径模板不加前缀。
 3. 没命中则 `SeriesOutputPlan.EnsureSeriesDirectory` 在工作目录下新建 `<seriesTitle>/`（同名目录被别的季/别的系列占用时换成 `<seriesTitle>_series`，空目录直接复用），同样 `WithTemplatePrefix`，于是默认模板也产出 `系列/季/` 两层并写出系列 json。新建后还会把此前平铺在工作目录里的同系列季目录挪进去：只认本次选中季的 `seasonId`、只挪同一卷（跨卷 `Directory.Move` 会退化成几十 GB 的复制），挪不动就保留原地并告警、该季会重下。不搬的话 `-S` 会按新前缀把整季重下一遍，同一系列还会长期分两处。
 
-模板写了 `<seriesTitle>` 但拼不出样例路径（模板畸形）时仍只告警、不写系列级 json。
+显式给了 `-F` 或 `-M` 却没写 `<seriesTitle>`：视为用户自定义结构，完全按模板平铺，不找容器、不建系列目录、不写系列 json，只告警提示"要由程序管理系列目录请不要给 -F/-M，或在模板里写 `<seriesTitle>`"。
+
+模板写了 `<seriesTitle>` 但拼不出样例路径（模板畸形）时同样只告警、不写系列级 json。
 
 `--only-show-info` 在目录准备之前就返回，不会创建目录或搬移文件。
 
@@ -217,4 +221,5 @@ UGC 模式程序固定命名，`-M`/`-F` 与全局 `-p` 都忽略并告警（`Ru
 - 新季：`ep789546` 用 `-S "小刻的画图写话 中配版=1" -q 360P -M "<seriesTitle>/<seasonTitle>/[P<pageNumber>]<pageTitle>"` 写出含 12 季的系列 json；手工删掉 `seasonId 95562`（U探泰拉）后 `ud 明日方舟 -ns` 报"发现 1 个新季"，8 集全部下到 `明日方舟/U探泰拉/`，系列 json 写回 `state:"done"`、`dir:"U探泰拉"`、`title:"U探泰拉"`；同一目录重跑全部"已存在, 跳过下载"。
 - 新季边界：`ud . -ns` 在父目录报"系列 明日方舟 没有新季"；`source:"ugc"` 的系列 json 不发菜单请求；无 `seasons[]` 的旧 json 报"无法区分新季与全部季"；`--json-only` 与根命令使用 `-ns/--new-seasons` 均被拒绝。
 - 默认模板（不给 `-M`）：`%TEMP%\def1` 预置平铺的 `小刻的画图写话 中配版/bbdownt.json`（`seasonId 46628`），`-S "小刻的画图写话 中配版=1" -q 360P ep785614` 自动建 `明日方舟/`、把平铺季目录并入、写出含 12 季的系列 json，产物落 `明日方舟/小刻的画图写话 中配版/[P1]1 被遗弃的磐蟹.mp4`；随后删掉 `seasonId 46627` 再跑 `ud . -ns --only-show-info`，从父目录报"发现 1 个新季: 小刻的画图写话(season 46627)"并只展示、不落盘。
+- 显式模板：`-S "小刻的画图写话 中配版=1" -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"`（或只给 `-F`）不再自动插系列层，报"显式指定的 -F/-M 里没有 <seriesTitle> 目录层"，产物直接平铺到工作目录、不写系列 json；默认模板同一命令仍落 `明日方舟/`。
 - 未做：198P 级多P条目的真实下载验收（多P命名由单测覆盖）；PGC 回归未重跑真实下载（单测全量通过）。

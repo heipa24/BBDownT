@@ -141,6 +141,14 @@ internal class MyOption
     /// 系列模式专用: 模板没写 &lt;seriesTitle&gt; 但工作目录下已有系列目录时, 把目录名并进模板前缀,
     /// 让本次下载落进那个目录。绝对路径模板不动(加前缀会拼出无效路径)。
     /// </summary>
+    /// <summary>
+    /// 用户是否显式给了单P/多P文件名模板(命令行或配置文件)。-S 只对默认模板自动准备系列目录,
+    /// 显式模板由用户负责结构, 程序不再替他插层级。
+    /// </summary>
+    internal bool HasCustomFilePattern => !string.IsNullOrWhiteSpace(FilePattern);
+
+    internal bool HasCustomMultiFilePattern => !string.IsNullOrWhiteSpace(MultiFilePattern);
+
     internal MyOption WithTemplatePrefix(string prefix)
     {
         var copy = (MyOption)MemberwiseClone();
