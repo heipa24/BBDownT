@@ -20,6 +20,7 @@ using System.Text.Json.Serialization;
 using System.CommandLine.Builder;
 using System.CommandLine.Invocation;
 using BBDownT.Core.Entity;
+using BBDownT.Gui;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
 
 namespace BBDownT;
@@ -75,7 +76,8 @@ partial class Program
             RunApp,
             () => LegacyLocalFileMigration.Run(APP_DIR),
             BBDownTToolUpdater.RunAsync,
-            SetUpdateSourceAsync);
+            SetUpdateSourceAsync,
+            gui: rootCommand => BBDownTGuiEntry.RunAsync(rootCommand));
     }
 
     internal static async Task<int> InvokeCommandLineAsync(
@@ -85,7 +87,8 @@ partial class Program
         Func<Task<int>>? update = null,
         Func<string, Task<int>>? setUpdateSource = null,
         Func<LoginQr, Task>? login = null,
-        Func<LoginQr, Task>? loginTv = null)
+        Func<LoginQr, Task>? loginTv = null,
+        Func<RootCommand, Task<int>>? gui = null)
     {
         var rootCommand = CommandLineInvoker.GetRootCommand(runApp);
         var updateOption = new Option<bool>("--update", "使用本机 nupkg 重新打包并重装 dotnet tool；需单独使用")
@@ -122,6 +125,18 @@ partial class Program
             "login", "通过APP扫描二维码以登录您的WEB账号", login ?? BBDownTLoginUtil.LoginWEB));
         rootCommand.AddCommand(CommandLineInvoker.GetLoginCommand(
             "logintv", "通过APP扫描二维码以登录您的TV账号", loginTv ?? BBDownTLoginUtil.LoginTV));
+        var guiCommand = new Command("gui", "启动本地图形参数助手: 在浏览器里选择参数, 确认后以子进程执行同一套命令行");
+        guiCommand.SetHandler(context =>
+        {
+            if (gui is null)
+            {
+                Console.Error.WriteLine("当前命令入口未配置图形参数助手");
+                context.ExitCode = 1;
+                return;
+            }
+            context.ExitCode = gui(rootCommand).GetAwaiter().GetResult();
+        });
+        rootCommand.AddCommand(guiCommand);
         var serverUrlOpt = new Option<string>(
             ["--listen", "-l"],
             description: "服务器监听url");
@@ -241,6 +256,13 @@ partial class Program
             return migrate();
         }
 
+        // 裸跑（无参数 + 真实终端）是图形参数助手的入口；带任何参数仍按命令行处理。
+        // 输出被重定向时不进 GUI：管道、测试宿主、CI 里等一次人工确认会直接挂死。
+        if (args.Length == 0 && gui is not null && !Console.IsOutputRedirected)
+        {
+            return await gui(rootCommand);
+        }
+
         var newArgsList = new List<string>();
         var commandLineResult = rootCommand.Parse(args);
 
@@ -304,9 +326,10 @@ partial class Program
                 }
                 return await parser.InvokeAsync(newArgsList.ToArray());
             }
-            // 登录子命令自带参数(-img/-qs), 也要原样转传: 只回命令名的话, 参数解析成功后会被丢掉。
-            // 不调 HandleConfig, 与这两个子命令一直不读 BBDownT.config 的行为保持一致。
-            if (subcommandName is "login" or "logintv")
+            // 登录子命令自带参数(-img/-qs)，gui 不带参数；都原样转传：只回命令名的话，
+            // 参数解析成功后会被丢掉，而 --help 也只有走 InvokeAsync 才会被帮助中间件接住。
+            // 不调 HandleConfig, 与这些子命令一直不读 BBDownT.config 的行为保持一致。
+            if (subcommandName is "login" or "logintv" or "gui")
             {
                 return await parser.InvokeAsync(args);
             }
@@ -726,6 +749,9 @@ partial class Program
         var pagesCount = vInfo.PagesInfo.Count;
         List<Subtitle> subtitleInfo = [];
         HashSet<string>? subtitleChoices = null;
+        // 图形参数助手选好的字幕: 与 -ia 的多选结果同一条消费路径, 只是来源从 Console 换成了参数。
+        if (myOption.SelectSubtitleByPage.TryGetValue(p.index, out var explicitSubtitles))
+            subtitleChoices = explicitSubtitles;
         string title = ResolvePageTitle(vInfo, p);
         string pic = vInfo.Pic;
         long pubTime = vInfo.PubTime;
@@ -766,6 +792,9 @@ partial class Program
                 subtitleInfo = subtitleChoices is null
                     ? SubtitleSelection.Choose(availableSubtitles, myOption, Console.In, Console.Out)
                     : availableSubtitles.Where(s => subtitleChoices.Contains(s.id ?? s.path)).ToList();
+                // 显式给出的 id 一个都没匹配上时不能静默留空: 多半是接口换了字幕 id 或写错了。
+                if (subtitleChoices is { Count: > 0 } && subtitleInfo.Count == 0 && availableSubtitles.Count > 0)
+                    LogWarn("按 --select-subtitle 指定的字幕 id 没有匹配到任何可用字幕, 本P不下载字幕");
                 if (myOption.Interactive && !myOption.OnlyShowInfo)
                     subtitleChoices ??= subtitleInfo.Select(s => s.id ?? s.path).ToHashSet(StringComparer.Ordinal);
             }
@@ -861,16 +890,7 @@ partial class Program
                     if (myOption.AudioOnly) return DownloadPageOutcome.Failed;
                 }
 
-                ApplyDashStreamSelection(myOption, parsedResult);
-
-                //排序
-                parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
-                parsedResult.AudioTracks = SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending);
-                parsedResult.BackgroundAudioTracks = SortTracks(parsedResult.BackgroundAudioTracks, encodingPriority, myOption.AudioAscending);
-                foreach (var role in parsedResult.RoleAudioList)
-                {
-                    role.audio = SortTracks(role.audio, encodingPriority, myOption.AudioAscending);
-                }
+                OrderTracksForSelection(myOption, parsedResult, dfnPriority, encodingPriority);
 
                 //打印轨道信息
                 if (!myOption.HideStreams)
@@ -891,11 +911,26 @@ partial class Program
                     return DownloadPageOutcome.InfoOnly;
                 }
 
-                int vIndex = 0; //用户手动选择的视频序号
-                int aIndex = 0; //用户手动选择的音频序号
+                // 参数里给了轨道(GUI 网页选轨)就按参数, 没给仍走 -ia 的终端提问。
+                // 只给一项时另一项保持 0: 绝不为了补问而把子进程卡在 Console.ReadLine 上。
+                bool hasExplicitVideo = myOption.SelectVideoByPage.TryGetValue(p.index, out var explicitVideo);
+                bool hasExplicitAudio = myOption.SelectAudioByPage.TryGetValue(p.index, out var explicitAudio);
+                bool hasExplicitTrack = hasExplicitVideo || hasExplicitAudio;
+                int vIndex = hasExplicitVideo ? explicitVideo : 0; //用户手动选择的视频序号
+                int aIndex = hasExplicitAudio ? explicitAudio : 0; //用户手动选择的音频序号
+                if (vIndex >= parsedResult.VideoTracks.Count)
+                {
+                    LogWarn($"--select-video 指定的第 {vIndex} 条视频流超出本P的 {parsedResult.VideoTracks.Count} 条, 改用第 0 条");
+                    vIndex = 0;
+                }
+                if (aIndex >= parsedResult.AudioTracks.Count)
+                {
+                    LogWarn($"--select-audio 指定的第 {aIndex} 条音频流超出本P的 {parsedResult.AudioTracks.Count} 条, 改用第 0 条");
+                    aIndex = 0;
+                }
 
                 //选择轨道
-                if (myOption.Interactive && !selected)
+                if (myOption.Interactive && !selected && !hasExplicitTrack)
                 {
                     SelectTrackManually(parsedResult, ref vIndex, ref aIndex);
                     selected = true;
@@ -1459,6 +1494,26 @@ partial class Program
             parsedResult.AudioTracks.Clear();
             parsedResult.BackgroundAudioTracks.Clear();
             parsedResult.RoleAudioList.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 下载与网页选轨共用的轨道整理: 先按 -video-only/-audio-only 裁掉用不上的那一半,
+    /// 再按 -q/-e 的优先级排序。网页给出的"第几条"就是这里的下标, 两边必须走同一段代码。
+    /// </summary>
+    internal static void OrderTracksForSelection(
+        MyOption myOption,
+        ParsedResult parsedResult,
+        Dictionary<string, int> dfnPriority,
+        Dictionary<string, byte> encodingPriority)
+    {
+        ApplyDashStreamSelection(myOption, parsedResult);
+        parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
+        parsedResult.AudioTracks = SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending);
+        parsedResult.BackgroundAudioTracks = SortTracks(parsedResult.BackgroundAudioTracks, encodingPriority, myOption.AudioAscending);
+        foreach (var role in parsedResult.RoleAudioList)
+        {
+            role.audio = SortTracks(role.audio, encodingPriority, myOption.AudioAscending);
         }
     }
 

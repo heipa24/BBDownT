@@ -628,7 +628,7 @@ internal partial class Program
     /// </summary>
     /// <param name="myOption"></param>
     /// <returns></returns>
-    private static Dictionary<string, byte> ParseEncodingPriority(MyOption myOption, out string firstEncoding)
+    internal static Dictionary<string, byte> ParseEncodingPriority(MyOption myOption, out string firstEncoding)
     {
         var encodingPriority = new Dictionary<string, byte>();
         firstEncoding = "";
@@ -672,7 +672,7 @@ internal partial class Program
     /// </summary>
     /// <param name="myOption"></param>
     /// <returns></returns>
-    private static Dictionary<string, int> ParseDfnPriority(MyOption myOption)
+    internal static Dictionary<string, int> ParseDfnPriority(MyOption myOption)
     {
         var dfnPriority = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         if (myOption.DfnPriority != null)

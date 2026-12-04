@@ -27,6 +27,20 @@ internal static class CommandLineInvoker
     private static readonly Option<bool> MultiThread = new(["--multi-thread", "-mt"], "使用多线程下载(默认开启)");
     private static readonly Option<string> SelectPage = new(["--select-page", "-p"], "选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)");
     private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集 且未给 -p 时下载整季/整个分区");
+    // 选轨参数只服务于图形参数助手(网页里选好的轨道要能交给子进程), 因而不进 --help。
+    // 取值是 P号:序号, 同一种选择多条用分号分隔; 给了就不再进 -ia 的逐项提问。
+    private static readonly Option<string> SelectVideo = new(["--select-video"], $"按分P指定视频流序号({TrackSelection.VideoFormat}), 多条用分号分隔; 图形参数助手使用")
+    {
+        IsHidden = true
+    };
+    private static readonly Option<string> SelectAudio = new(["--select-audio"], $"按分P指定音频流序号({TrackSelection.AudioFormat}), 多条用分号分隔; 图形参数助手使用")
+    {
+        IsHidden = true
+    };
+    private static readonly Option<string> SelectSubtitle = new(["--select-subtitle"], $"按分P指定字幕id({TrackSelection.SubtitleFormat}), 多条用分号分隔")
+    {
+        IsHidden = true
+    };
     private static readonly Option<bool> SimplyMux = new(["--simply-mux"], "精简混流，不增加描述、作者等信息");
     private static readonly Option<bool> AudioOnly = new(["--audio-only"], "仅下载音频；与 --video-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
     private static readonly Option<bool> VideoOnly = new(["--video-only"], "仅下载视频；与 --audio-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
@@ -63,7 +77,22 @@ internal static class CommandLineInvoker
             var value = result.GetValueOrDefault<int>();
             if (result.Tokens.Count > 0 && value is < 1 or > 16) result.ErrorMessage = "--concurrent-mux 取值范围为 1-16";
         });
+        SelectVideo.AddValidator(result => result.ErrorMessage = FirstError(result, "--select-video", TrackSelection.ValidateIndex));
+        SelectAudio.AddValidator(result => result.ErrorMessage = FirstError(result, "--select-audio", TrackSelection.ValidateIndex));
+        SelectSubtitle.AddValidator(result => result.ErrorMessage = FirstError(result, "--select-subtitle", TrackSelection.ValidateSubtitle));
     }
+
+    /// <summary>校验选轨选项的分号列表, 返回第一条错误; 没给值时返回 null。</summary>
+    private static string? FirstError(OptionResult result, string optionName, Func<string?, string, string?> validate)
+    {
+        foreach (var token in result.Tokens)
+        {
+            var error = validate(token.Value, optionName);
+            if (error is not null) return error;
+        }
+        return null;
+    }
+
     private static readonly Option<bool> VideoAscending = new(["--video-ascending"], "视频升序(最小体积优先)");
     private static readonly Option<bool> AudioAscending = new(["--audio-ascending"], "音频升序(最小体积优先)");
     private static readonly Option<bool> AllowPcdn = new(["--allow-pcdn"], "不替换PCDN域名, 仅在正常情况与--upos-host均无法下载时使用");
@@ -191,6 +220,14 @@ internal static class CommandLineInvoker
                 option.SelectSeries = parseResult.GetValueForOption(SelectSeries);
                 option.SelectSeriesSpecified = true;
             }
+            if (parseResult.HasOption(SelectVideo))
+                option.SelectVideoByPage = TrackSelection.ParseIndexMap(One(parseResult.GetValueForOption(SelectVideo)));
+            if (parseResult.HasOption(SelectAudio))
+                option.SelectAudioByPage = TrackSelection.ParseIndexMap(One(parseResult.GetValueForOption(SelectAudio)));
+            if (parseResult.HasOption(SelectSubtitle))
+                option.SelectSubtitleByPage = TrackSelection.ParseSubtitleMap(One(parseResult.GetValueForOption(SelectSubtitle)));
+
+            static string[] One(string? value) => value is null ? [] : [value];
             if (parseResult.HasOption(Language)) option.Language = parseResult.GetValueForOption(Language)!;
             if (parseResult.HasOption(AudioLanguage)) option.AudioLanguage = parseResult.GetValueForOption(AudioLanguage);
             if (parseResult.HasOption(UserAgent)) option.UserAgent = parseResult.GetValueForOption(UserAgent)!;
@@ -274,6 +311,9 @@ internal static class CommandLineInvoker
         MultiFilePattern,
         SelectPage,
         SelectSeries,
+        SelectVideo,
+        SelectAudio,
+        SelectSubtitle,
         Language,
         AudioLanguage,
         UserAgent,
@@ -310,6 +350,12 @@ internal static class CommandLineInvoker
     /// </summary>
     public static IReadOnlyList<string> OptionAliases { get; } =
         AllOptions.SelectMany(option => option.Aliases).Distinct(StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// 图形参数助手读取的选项实例: 与实际解析用的是同一批, 别名/描述/类型不会漂移。
+    /// 隐藏选项(curl 兼容项与选轨项)不出现在页面里, 由调用方按 IsHidden 过滤。
+    /// </summary>
+    internal static IReadOnlyList<Option> OptionInstances => AllOptions;
 
     /// <summary>
     /// 只允许跟在 ud 后面的参数。它们仍是 global option（子命令复用同一批实例），

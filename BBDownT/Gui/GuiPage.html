@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BBDownT 参数助手</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --line: #e3e6ea;
+    --text: #1f2328;
+    --muted: #6b7280;
+    --accent: #0b6bcb;
+    --accent-soft: #e8f1fc;
+    --danger: #b42318;
+    --ok: #067647;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: 16px 24px; background: #0f172a; color: #fff;
+  }
+  header .brand { font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+  header .muted { color: #94a3b8; }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: #0f172a; }
+  nav button {
+    background: none; border: 0; color: #cbd5e1; padding: 10px 14px;
+    cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent;
+  }
+  nav button.active { color: #fff; border-bottom-color: #60a5fa; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 24px 120px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 14px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row .spacer { flex: 1; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+  label.field { display: block; margin: 8px 0; }
+  label.field > span { display: block; font-size: 13px; margin-bottom: 4px; }
+  label.field .desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  input[type=text], input[type=password], input[type=number] {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    font: inherit; background: #fff; color: var(--text);
+  }
+  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus {
+    outline: 2px solid var(--accent-soft); border-color: var(--accent);
+  }
+  button {
+    font: inherit; border: 1px solid var(--line); background: #fff; color: var(--text);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { border-color: #c9ced6; }
+  button:disabled, input:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #0a5cb0; }
+  button.ghost { border: 0; color: var(--accent); padding: 4px 6px; }
+  details.group { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; background: #fff; }
+  details.group > summary {
+    cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 13px;
+    list-style: none; display: flex; align-items: center; gap: 8px;
+  }
+  details.group > summary::before { content: "▸"; color: var(--muted); }
+  details.group[open] > summary::before { content: "▾"; }
+  details.group > .body { padding: 4px 14px 12px; border-top: 1px solid var(--line); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 4px 18px; }
+  .list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; padding-right: 4px; }
+  .page {
+    display: flex; align-items: center; gap: 8px; padding: 4px 2px;
+    border-bottom: 1px dashed #eef0f3;
+  }
+  .page:last-child { border-bottom: 0; }
+  .page .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .page .idx { min-width: 34px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .track-panel { padding: 6px 0 10px 26px; }
+  .track-panel h4 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .track-panel label { display: block; font-size: 12px; padding: 2px 0; }
+  .sticky {
+    position: sticky; bottom: 0; z-index: 5;
+    box-shadow: 0 -8px 24px rgba(15, 23, 42, .06);
+  }
+  pre.preview {
+    margin: 8px 0 0; padding: 10px 12px; background: #0f172a; color: #e2e8f0;
+    border-radius: 8px; overflow: auto; font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .error { color: var(--danger); font-size: 12.5px; margin-top: 6px; white-space: pre-wrap; }
+  .ok { color: var(--ok); font-size: 12.5px; margin-top: 6px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+  .launched { text-align: center; padding: 40px 16px; }
+  .launched h1 { font-size: 22px; margin: 0 0 6px; }
+  .launched .cmd {
+    text-align: left; margin: 18px auto 0; max-width: 860px;
+    background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 10px;
+    font: 13px/1.6 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+  }
+  .dir-picker { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .dir-picker .path { font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+  .dir-picker .dirs { max-height: 200px; overflow: auto; margin-top: 6px; }
+  .dir-picker .dirs div { padding: 3px 4px; cursor: pointer; border-radius: 6px; font-size: 13px; }
+  .dir-picker .dirs div:hover { background: var(--accent-soft); }
+  .login-qr { width: 260px; height: 260px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .inline { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  .inline input { flex: 1; min-width: 220px; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: #0f172a; color: #fff; padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+  .tool-hint { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: #eef2f7; color: #475569; font-size: 12.5px; }
+  .tool-hint.warn { background: #fef3f2; color: #912018; }
+  .tool-hint .bad { color: var(--danger); font-weight: 600; }
+  .tool-hint .good { color: var(--ok); }
+  .log-button { background: #1e293b; border-color: #334155; color: #e2e8f0; padding: 4px 10px; }
+  .log-panel { padding: 0; overflow: hidden; background: #0b1220; border-color: #1e293b; }
+  .log-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid #1e293b; color: #dbe3ef; font-size: 13px; }
+  .log-head .muted { color: #94a3b8; }
+  .log-head .ghost { color: #93c5fd; }
+  #log-lines { height: 220px; margin: 0; padding: 10px 14px; overflow: auto; color: #dbe3ef;
+    font: 12px/1.55 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .series-item { border-bottom: 1px dashed #eef0f3; padding: 4px 2px; }
+  .series-item:last-child { border-bottom: 0; }
+  .series-item .episodes { padding: 6px 0 8px 26px; max-height: 220px; overflow: auto; }
+  .series-item .episode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2px 14px; }
+  .series-item .episode-grid label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .series-item .episode-grid .ep-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">BBDownT <span class="muted">参数助手</span></div>
+  <div class="spacer" style="flex:1"></div>
+  <div id="status-line" class="muted"></div>
+  <button id="log-toggle" class="log-button">日志</button>
+</header>
+<nav>
+  <button data-tab="download" class="active">下载</button>
+  <button data-tab="ud">追更 / ud</button>
+  <button data-tab="login">登录</button>
+  <button data-tab="maintain">维护</button>
+</nav>
+
+<main id="main">
+  <div id="tool-hint" class="tool-hint hidden"></div>
+  <section id="tab-download">
+    <div class="card">
+      <label class="field">
+        <span>视频地址</span>
+        <div class="row">
+          <input id="url" type="text" placeholder="BV / av / ep / ss / 课程 / 合集链接" style="flex:1">
+          <button id="parse-btn">解析</button>
+        </div>
+        <div class="desc">解析只读取标题与分P列表；取不到就按命令行手填参数。</div>
+      </label>
+      <div id="parse-info" class="muted"></div>
+    </div>
+
+    <div id="pages-card" class="card">
+      <div class="row">
+        <h2 style="margin:0">分P</h2>
+        <span class="muted">勾选后生成 -p</span>
+        <span id="pages-count" class="muted"></span>
+        <div class="spacer" style="flex:1"></div>
+        <span id="pages-buttons" class="row">
+          <button class="ghost" data-pages="all">全选</button>
+          <button class="ghost" data-pages="last">仅最后一P</button>
+          <button class="ghost" data-pages="none">重置（全部）</button>
+        </span>
+      </div>
+      <div id="pages" class="list"></div>
+      <div class="inline">
+        <span class="muted">或手填 -p</span>
+        <input id="page-manual" type="text" placeholder="8 / 1,2 / 3-5 / ALL / LAST">
+      </div>
+      <div class="desc">解析后每个分P可点“选轨”挑视频/音频/字幕，等价于 -ia 的逐项提问；不点就按程序默认。</div>
+      <div id="page-note" class="desc"></div>
+    </div>
+
+    <div id="series-card" class="card">
+      <div class="row">
+        <h2 style="margin:0">系列 / 合集分区</h2>
+        <span class="muted">勾选后生成 -S</span>
+      </div>
+      <div id="series" class="list"></div>
+      <div class="inline">
+        <span class="muted">或手填 -S</span>
+        <input id="series-manual" type="text" placeholder="季名=1-3,分区名=ALL">
+      </div>
+    </div>
+
+    <div id="groups-download"></div>
+
+    <div class="card sticky">
+      <div class="row">
+        <h2 style="margin:0">命令预览</h2>
+        <div class="spacer" style="flex:1"></div>
+        <button id="copy-download">复制</button>
+        <button id="run-download" class="primary">开始</button>
+      </div>
+      <pre id="preview-download" class="preview">（等待参数）</pre>
+      <div id="error-download" class="error"></div>
+    </div>
+  </section>
+
+  <section id="tab-ud" class="hidden">
+    <div class="card">
+      <label class="field">
+        <span>要追更的目录</span>
+        <div class="row">
+          <input id="ud-dir" type="text" placeholder="仓库根或番剧目录（留空 = 当前目录）" style="flex:1">
+          <button id="ud-browse">浏览</button>
+        </div>
+        <div class="desc">追更按目录里的 bbdownt.json 重跑来源链接，已下完的集会跳过。</div>
+      </label>
+      <div id="ud-dir-picker" class="dir-picker hidden">
+        <div class="row">
+          <span class="muted">当前</span>
+          <span class="path" id="dir-path"></span>
+          <div class="spacer" style="flex:1"></div>
+          <button id="dir-up" class="ghost">上一级</button>
+          <button id="dir-choose" class="ghost">选这个目录</button>
+          <button id="dir-close" class="ghost">关闭</button>
+        </div>
+        <div class="dirs" id="dir-list"></div>
+      </div>
+    </div>
+
+    <div id="log-panel" class="card log-panel">
+      <div class="log-head">
+        <strong>运行日志</strong>
+        <span id="log-state" class="muted"></span>
+        <span class="spacer" style="flex:1"></span>
+        <button id="log-clear" class="ghost">清空显示</button>
+      </div>
+      <pre id="log-lines"></pre>
+    </div>
+
+    <div id="groups-ud"></div>
+
+    <div class="card sticky">
+      <div class="row">
+        <h2 style="margin:0">命令预览</h2>
+        <div class="spacer" style="flex:1"></div>
+        <button id="copy-ud">复制</button>
+        <button id="run-ud" class="primary">开始</button>
+      </div>
+      <pre id="preview-ud" class="preview">（等待参数）</pre>
+      <div id="error-ud" class="error"></div>
+    </div>
+  </section>
+
+  <section id="tab-login" class="hidden">
+    <div class="card">
+      <h2>扫码登录</h2>
+      <p class="muted">在网页里完成 login / logintv：扫码成功后直接写入程序目录的 BBDownT.data（WEB）或 BBDownTTV.data（TV）。</p>
+      <div class="row">
+        <button id="login-web" class="primary">WEB 登录</button>
+        <button id="login-tv">TV 登录</button>
+        <span id="login-state" class="muted"></span>
+      </div>
+      <div id="login-box" class="row" style="margin-top:14px; align-items:flex-start; gap:20px;">
+        <img id="login-qr" class="login-qr hidden" alt="登录二维码">
+        <div>
+          <div id="login-message" class="muted"></div>
+          <div class="muted" style="margin-top:6px">手机扫码后在 APP 内确认；二维码约两分钟过期。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-maintain" class="hidden">
+    <div class="card">
+      <h2>重装本机 nupkg（--update）</h2>
+      <p class="muted">用本机 nupkg 重新打包并重装 dotnet tool；必须单独执行。执行期间本窗口会等待它结束。</p>
+      <pre id="preview-update" class="preview">BBDownT --update</pre>
+      <div class="row" style="margin-top:8px">
+        <button id="run-update" class="primary">执行 --update</button>
+        <span id="update-state" class="muted"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>迁移旧版配置（--migrate）</h2>
+      <p class="muted">手动迁移程序目录中的旧版 BBDown 配置、登录文件和下载记录；必须单独执行。</p>
+      <pre id="preview-migrate" class="preview">BBDownT --migrate</pre>
+      <div class="row" style="margin-top:8px">
+        <button id="run-migrate" class="primary">执行 --migrate</button>
+        <span id="migrate-state" class="muted"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const state = {
+  schema: [],
+  parsed: null,
+  pages: new Set(),
+  // false = 还没动过分P, 空集合代表"全选"; true 之后空集合代表"一个都没选"。
+  pagesTouched: false,
+  // key(season:id / section:id) -> { name, kind, id, spec }；-S 的每一季/分区一条。
+  series: new Map(),
+  episodeCache: new Map(), // seriesKey -> [{index,title,pageCount}]
+  tracks: { video: {}, audio: {}, subtitles: {} },
+  trackCache: {},      // page -> data
+  loginTimer: null,
+  dirPath: null,
+  tools: null,
+  logSeq: 0
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  };
+  const response = await fetch(path, options);
+  return await response.json();
+}
+
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+/* ---------- 选项渲染 ---------- */
+function visibleOptions(mode) {
+  return state.schema.filter(option => {
+    // -ia 的逐项提问由每个分P的“选轨”面板代替, 页面不再暴露它。
+    if (option.name === 'interactive') return false;
+    // 兼容旧命令的开关没有实际作用, GUI 不展示。
+    if (option.name === 'no-aria2') return false;
+    // PATH 里没有外部工具时, 只隐藏依赖它的开关; 保留 --*-path 方便用户自己补路径。
+    if (state.tools) {
+      if (option.name === 'use-mp4box' && !state.tools.mp4box) return false;
+      if ((option.name === 'use-aria2c' || option.name === 'aria2c-args') && !state.tools.aria2c) return false;
+    }
+    if (mode === 'download') {
+      if (option.udOnly) return false;
+      if (option.name === 'select-page' || option.name === 'select-series') return false;
+    } else {
+      if (option.udBlocked) return false;
+      if (option.name === 'select-page' || option.name === 'select-series') return true;
+    }
+    return true;
+  });
+}
+
+function groupOptions(list) {
+  const groups = new Map();
+  for (const option of list) {
+    if (!groups.has(option.group)) groups.set(option.group, []);
+    groups.get(option.group).push(option);
+  }
+  return groups;
+}
+
+function renderOptions(container, mode) {
+  container.innerHTML = '';
+  const order = ['内容选择', '接口与画质', '下载与输出', '产物', '网络与凭据', '元数据（仅 ud）', '其他'];
+  const rank = (name) => { const i = order.indexOf(name); return i < 0 ? order.length : i; };
+  const groups = [...groupOptions(visibleOptions(mode)).entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+  for (const [name, options] of groups) {
+    const details = document.createElement('details');
+    details.className = 'group';
+    details.open = mode === 'download' && (name === '内容选择' || name === '下载与输出');
+    const summary = document.createElement('summary');
+    summary.textContent = `${name}（${options.length}）`;
+    details.appendChild(summary);
+    const body = document.createElement('div');
+    body.className = 'body';
+    for (const option of options) body.appendChild(renderOption(option, mode));
+    details.appendChild(body);
+    container.appendChild(details);
+  }
+}
+
+function renderOption(option, mode) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'field';
+  const title = document.createElement('span');
+  const aliases = option.aliases.filter(a => a.startsWith('-') && a !== '--' + option.name);
+  title.innerHTML = `<code>--${escapeHtml(option.name)}</code>`
+    + (aliases.length ? ` <span class="muted">${aliases.map(escapeHtml).join(' ')}</span>` : '');
+  wrapper.appendChild(title);
+
+  if (option.kind === 'bool') {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.dataset.name = option.name;
+    input.dataset.default = option.default === 'true' ? 'true' : 'false';
+    input.checked = option.default === 'true';
+    input.id = `${mode}-${option.name}`;
+    const label = document.createElement('span');
+    label.className = 'muted';
+    label.textContent = option.default === 'true' ? '默认开启；取消勾选会显式传 =false' : '默认关闭';
+    row.appendChild(input);
+    row.appendChild(label);
+    wrapper.appendChild(row);
+  } else {
+    const input = document.createElement('input');
+    input.type = option.control === 'secret' ? 'password'
+      : option.kind === 'int' ? 'number' : 'text';
+    if (option.kind === 'int') input.min = '0';
+    input.dataset.name = option.name;
+    input.dataset.default = option.default;
+    input.placeholder = option.default ? `默认: ${option.default}` : '';
+    input.autocomplete = 'off';
+    wrapper.appendChild(input);
+  }
+
+  const desc = document.createElement('div');
+  desc.className = 'desc';
+  desc.textContent = option.description;
+  wrapper.appendChild(desc);
+  return wrapper;
+}
+
+/* ---------- 分P / 系列 ---------- */
+function compressPages(pages) {
+  const sorted = [...pages].sort((a, b) => a - b);
+  const parts = [];
+  let start = null, prev = null;
+  for (const page of sorted) {
+    if (start === null) { start = prev = page; continue; }
+    if (page === prev + 1) { prev = page; continue; }
+    parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+    start = prev = page;
+  }
+  if (start !== null) parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+  return parts.join(',');
+}
+
+function pageSpec() {
+  if (!state.parsed || state.parsed.pages.length === 0) return '';
+  const all = state.parsed.pages.map(page => page.index);
+  // 解析出分P后, 页面上的勾选状态就是唯一依据: 全选写 ALL, 部分写范围,
+  // 不再用“省略 -p 表示全选”的隐式约定, 否则勾选和命令对不上。
+  if (!state.pagesTouched) return 'ALL';
+  if (state.pages.size === 0) return '';
+  if (state.pages.size === all.length) return 'ALL';
+  if (state.pages.size === 1) {
+    const only = [...state.pages][0];
+    if (only === all[all.length - 1]) return 'LAST';
+  }
+  return compressPages(state.pages);
+}
+
+function seriesSpec() {
+  const parts = [];
+  for (const item of state.series.values()) {
+    parts.push(item.spec ? `${item.name}=${item.spec}` : item.name);
+  }
+  return parts.join(',');
+}
+
+function seriesKey(kind, id) { return `${kind}:${id}`; }
+
+/** -S 的选集表达式 -> 1 起序号集合；null 表示"全部"。 */
+function parseSpec(spec, count) {
+  const text = (spec || '').trim();
+  if (!text || /^all$/i.test(text)) return null;
+  const wanted = new Set();
+  for (const raw of text.split(',')) {
+    const part = raw.trim();
+    if (!part) continue;
+    if (/^last$/i.test(part)) { if (count > 0) wanted.add(count); continue; }
+    const range = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (range) {
+      const from = Number(range[1]), to = Number(range[2]);
+      for (let i = from; i <= to; i++) if (i >= 1 && i <= count) wanted.add(i);
+      continue;
+    }
+    if (/^\d+$/.test(part)) {
+      const value = Number(part);
+      if (value >= 1 && value <= count) wanted.add(value);
+    }
+  }
+  return wanted;
+}
+
+function updatePagesCount() {
+  const label = $('#pages-count');
+  if (!label) return;
+  if (!state.parsed?.pages.length) { label.textContent = ''; return; }
+  const total = state.parsed.pages.length;
+  const selected = state.pagesTouched ? state.pages.size : total;
+  label.textContent = `已选 ${selected}/${total}`;
+}
+
+function renderPages() {
+  const list = $('#pages');
+  const buttons = $('#pages-buttons');
+  if (!state.parsed || state.parsed.pages.length === 0) {
+    list.innerHTML = '';
+    buttons.classList.add('hidden');
+    updatePagesCount();
+    return;
+  }
+  buttons.classList.remove('hidden');
+  list.innerHTML = '';
+  for (const page of state.parsed.pages) {
+    const row = document.createElement('div');
+    row.className = 'page';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !state.pagesTouched || state.pages.has(page.index);
+    checkbox.addEventListener('change', () => {
+      if (!state.pagesTouched) {
+        // 首次动分P前是"全选（未表态）"状态，落成显式集合；
+        // 之后再取消到空集合就是真的“一个都没选”。
+        state.pagesTouched = true;
+        state.parsed.pages.forEach(item => state.pages.add(item.index));
+      }
+      if (checkbox.checked) state.pages.add(page.index);
+      else state.pages.delete(page.index);
+      updatePagesCount();
+      schedulePreview('download');
+    });
+    const idx = document.createElement('span');
+    idx.className = 'idx';
+    idx.textContent = 'P' + page.index;
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = page.title + (page.sectionTitle ? `（${page.sectionTitle}）` : '');
+    const trackButton = document.createElement('button');
+    trackButton.className = 'ghost';
+    trackButton.textContent = '选轨';
+    trackButton.title = '展开才请求该P的播放接口；默认直接用程序排序后的第一条';
+    const panel = document.createElement('div');
+    panel.className = 'track-panel hidden';
+    trackButton.addEventListener('click', async () => {
+      panel.classList.toggle('hidden');
+      if (panel.classList.contains('hidden')) return;
+      if (!panel.dataset.loaded) {
+        panel.innerHTML = '<div class="muted">正在取轨道…</div>';
+        const result = await api('/api/tracks', { url: currentUrl(), page: page.index });
+        if (!result.ok) {
+          panel.innerHTML = `<div class="error">取轨道失败：${escapeHtml(result.error)}</div>`;
+          return;
+        }
+        panel.dataset.loaded = '1';
+        state.trackCache[page.index] = result.data;
+        renderTrackPanel(panel, page.index, result.data);
+      }
+    });
+    row.appendChild(checkbox);
+    row.appendChild(idx);
+    row.appendChild(title);
+    row.appendChild(trackButton);
+    list.appendChild(row);
+    list.appendChild(panel);
+  }
+  updatePagesCount();
+  updatePageLock();
+}
+
+function renderTrackPanel(panel, page, data) {
+  panel.innerHTML = '';
+  const choice = state.tracks;
+  const buildRadioGroup = (title, items, kind) => {
+    const heading = document.createElement('h4');
+    heading.textContent = title;
+    panel.appendChild(heading);
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = '（没有可选项）';
+      panel.appendChild(empty);
+      return;
+    }
+    items.forEach((item, index) => {
+      const label = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `${kind}-${page}`;
+      radio.checked = (choice[kind][page] ?? 0) === item.index;
+      radio.addEventListener('change', () => {
+        choice[kind][page] = item.index;
+        schedulePreview('download');
+      });
+      label.appendChild(radio);
+      label.appendChild(document.createTextNode(` ${item.label}`));
+      panel.appendChild(label);
+    });
+  };
+  buildRadioGroup('视频轨（0 是程序排序后的默认选择）', data.video, 'video');
+  buildRadioGroup('音频轨', data.audio, 'audio');
+
+  const heading = document.createElement('h4');
+  heading.textContent = '字幕（不改 = 跟程序默认；改了就只下载勾选项，全不勾 = 不要字幕）';
+  panel.appendChild(heading);
+  if (!data.subtitles.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = '（这一P没有可用字幕）';
+    panel.appendChild(empty);
+    return;
+  }
+  const selected = new Set(choice.subtitles[page] || []);
+  data.subtitles.forEach(item => {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selected.has(item.id);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selected.add(item.id);
+      else selected.delete(item.id);
+      choice.subtitles[page] = [...selected];
+      schedulePreview('download');
+    });
+    label.appendChild(checkbox);
+    label.appendChild(document.createTextNode(` ${item.id} ${item.title || ''}${item.isAi ? ' [AI]' : ''}`));
+    panel.appendChild(label);
+  });
+}
+
+function renderEpisodes(key, box, episodes, specInput, seriesBox) {
+  box.innerHTML = '';
+  if (!episodes.length) { box.textContent = '没有取到选集列表'; return; }
+  const head = document.createElement('div');
+  head.className = 'row';
+  head.style.marginBottom = '4px';
+  const count = document.createElement('span');
+  count.className = 'muted';
+  count.textContent = `共 ${episodes.length} 集，勾选要下载的集`;
+  const all = document.createElement('button');
+  all.className = 'ghost'; all.textContent = '全选';
+  const none = document.createElement('button');
+  none.className = 'ghost'; none.textContent = '全不选';
+  head.append(count, all, none);
+  box.appendChild(head);
+
+  const grid = document.createElement('div');
+  grid.className = 'episode-grid';
+  const labels = [];
+  episodes.forEach(episode => {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = String(episode.index);
+    const title = document.createElement('span');
+    title.className = 'ep-title';
+    title.textContent = `${episode.index}. ${episode.title}${episode.pageCount > 1 ? `（${episode.pageCount}P）` : ''}`;
+    title.title = title.textContent;
+    label.append(checkbox, title);
+    grid.appendChild(label);
+    labels.push(checkbox);
+  });
+  const sync = () => {
+    const chosen = labels.filter(item => item.checked).map(item => Number(item.value));
+    // 空选集在 -S 语法里是“整季”, 不能用来表示“一集都不要”;
+    // 一集不勾就视为取消这一季, 直接移除 -S 条目。
+    if (chosen.length === 0) {
+      specInput.value = '';
+      specInput.disabled = true;
+      state.series.delete(key);
+      if (seriesBox) seriesBox.checked = false;
+      schedulePreview('download');
+      updatePageLock();
+      return;
+    }
+    const spec = chosen.length === episodes.length ? '' : compressPages(new Set(chosen));
+    specInput.value = spec;
+    const item = state.series.get(key);
+    if (item) item.spec = spec;
+    if (seriesBox && !seriesBox.checked) {
+      // 从“全不选”恢复: 先让 series 的 change 处理重新登记条目, 它自己会读 specInput。
+      seriesBox.checked = true;
+      seriesBox.dispatchEvent(new Event('change'));
+      return;
+    }
+    schedulePreview('download');
+  };
+  labels.forEach(item => item.addEventListener('change', sync));
+  all.addEventListener('click', () => { labels.forEach(item => item.checked = true); sync(); });
+  none.addEventListener('click', () => { labels.forEach(item => item.checked = false); sync(); });
+  const selected = parseSpec(specInput.value.trim(), episodes.length);
+  labels.forEach((item, index) => item.checked = selected === null || selected.has(episodes[index].index));
+  box.appendChild(grid);
+}
+
+function renderSeries() {
+  const list = $('#series');
+  const seasons = state.parsed?.seasons || [];
+  const sections = state.parsed?.ugcSections || [];
+  list.innerHTML = '';
+  if (!seasons.length && !sections.length) { updatePageLock(); return; }
+
+  const add = (kind, id, name, hint) => {
+    const key = seriesKey(kind, id);
+    const item = state.series.get(key);
+    const wrap = document.createElement('div');
+    wrap.className = 'series-item';
+    const row = document.createElement('div');
+    row.className = 'page';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !!item;
+    // -S 用逗号分隔条目、等号分隔选集, 名字里带这两个字符时命令行无法表达。
+    const expressible = !/[=,]/.test(name);
+    checkbox.disabled = !expressible;
+
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = name + (hint ? ` ${hint}` : '') + (expressible ? '' : '（名称含 , 或 =，-S 无法表达）');
+    title.title = title.textContent;
+
+    const spec = document.createElement('input');
+    spec.type = 'text';
+    spec.placeholder = '选集，如 1-3（留空 = 全部）';
+    spec.style.maxWidth = '200px';
+    spec.value = item?.spec || '';
+    spec.disabled = !checkbox.checked;
+
+    const details = document.createElement('button');
+    details.className = 'ghost';
+    details.textContent = '选集明细';
+    details.disabled = !checkbox.checked;
+
+    const episodes = document.createElement('div');
+    episodes.className = 'episodes hidden';
+
+    const sync = () => {
+      if (checkbox.checked) {
+        state.series.set(key, { name, kind, id, spec: spec.value.trim() });
+      } else {
+        state.series.delete(key);
+        episodes.classList.add('hidden');
+      }
+      spec.disabled = !checkbox.checked;
+      details.disabled = !checkbox.checked;
+      schedulePreview('download');
+      updatePageLock();
+    };
+    checkbox.addEventListener('change', sync);
+    spec.addEventListener('input', () => {
+      if (!checkbox.checked) return;
+      const entry = state.series.get(key);
+      if (entry) entry.spec = spec.value.trim();
+      schedulePreview('download');
+    });
+    spec.addEventListener('change', () => {
+      const cached = state.episodeCache.get(key);
+      if (cached && !episodes.classList.contains('hidden')) renderEpisodes(key, episodes, cached, spec, checkbox);
+    });
+
+    details.addEventListener('click', async () => {
+      if (!episodes.classList.contains('hidden')) { episodes.classList.add('hidden'); return; }
+      episodes.classList.remove('hidden');
+      let cached = state.episodeCache.get(key);
+      if (!cached) {
+        episodes.textContent = '正在取选集…';
+        details.disabled = true;
+        const result = await api('/api/series/episodes', { url: currentUrl(), kind, id });
+        details.disabled = false;
+        if (!result.ok) { episodes.innerHTML = `<span class="error">${escapeHtml(result.error)}</span>`; return; }
+        cached = result.data || [];
+        state.episodeCache.set(key, cached);
+      }
+      renderEpisodes(key, episodes, cached, spec, checkbox);
+      return;
+    });
+
+    row.append(checkbox, title, spec, details);
+    wrap.append(row, episodes);
+    list.appendChild(wrap);
+  };
+
+  seasons.forEach(season => add('season', season.seasonId, season.name, '（季）'));
+  sections.forEach(section => add('section', section.sectionId, section.title, `（分区，${section.episodeCount} 个投稿）`));
+  updatePageLock();
+}
+
+/** 已用 -S 时分P不再参与: -S 的每季/分区选集是唯一来源, 避免 -p 被所有季继承。 */
+function updatePageLock() {
+  const manualSeries = $('#series-manual')?.value.trim() || '';
+  const locked = !!manualSeries || state.series.size > 0;
+  if ($('#page-note')) {
+    $('#page-note').textContent = locked
+      ? '已用 -S：分P 不参与本次下载，请在各季/分区条目里填选集。'
+      : '';
+  }
+  if ($('#page-manual')) $('#page-manual').disabled = locked;
+  $$('#pages input').forEach(box => box.disabled = locked);
+  $$('#pages-buttons button').forEach(button => button.disabled = locked);
+}
+
+/* ---------- 请求收集 ---------- */
+function currentUrl() { return $('#url').value.trim(); }
+
+function collectOptions(mode) {
+  const options = {};
+  $$(`#groups-${mode} [data-name]`).forEach(input => {
+    const name = input.dataset.name;
+    if (input.type === 'checkbox') {
+      const def = input.dataset.default === 'true';
+      if (input.checked !== def) options[name] = input.checked ? 'true' : 'false';
+    } else if (input.value.trim() !== '') {
+      options[name] = input.value.trim();
+    }
+  });
+  if (mode === 'download') {
+    const manualSeries = $('#series-manual').value.trim();
+    const series = manualSeries || seriesSpec();
+    if (series) {
+      // 有 -S 时绝不带 -p: 否则每季都会继承同一个 -p, 选集映射全错。
+      options['select-series'] = series;
+    } else {
+      const manualPage = $('#page-manual').value.trim();
+      const spec = manualPage || pageSpec();
+      if (spec) options['select-page'] = spec;
+    }
+  }
+  return options;
+}
+
+function downloadRequest() {
+  const options = collectOptions('download');
+  const request = {
+    command: 'download',
+    url: currentUrl(),
+    options
+  };
+  // 空集合在命令行里没有“一个都不要”的写法, 不能默默退回下载全部。
+  if (state.parsed?.pages.length && state.pagesTouched && state.pages.size === 0
+      && !options['select-page'] && !options['select-series']) {
+    request.blocked = '没有勾选任何分P：请至少勾一个，或点“重置（全部）”恢复默认。';
+  }
+  const tracks = state.tracks;
+  if (Object.keys(tracks.video).length || Object.keys(tracks.audio).length || Object.keys(tracks.subtitles).length) {
+    request.tracks = tracks;
+  }
+  return request;
+}
+
+function udRequest() {
+  return {
+    command: 'update-downloaded',
+    dir: $('#ud-dir').value.trim(),
+    options: collectOptions('ud')
+  };
+}
+
+/* ---------- 预览 ---------- */
+const previewTimers = {};
+function schedulePreview(mode) {
+  clearTimeout(previewTimers[mode]);
+  previewTimers[mode] = setTimeout(() => refreshPreview(mode), 250);
+}
+
+async function refreshPreview(mode) {
+  const request = mode === 'download' ? downloadRequest() : udRequest();
+  const preview = $(`#preview-${mode}`);
+  const error = $(`#error-${mode}`);
+  if (request.blocked) {
+    preview.textContent = '（没有可执行的参数）';
+    error.textContent = request.blocked;
+    return { ok: false, error: request.blocked };
+  }
+  const result = await api('/api/validate', request);
+  preview.textContent = result.command || '（等待参数）';
+  error.textContent = result.ok ? '' : (result.error || '参数有误');
+  if (result.ok) error.textContent = '';
+  return result;
+}
+
+function bindInputs(mode) {
+  const container = $(`#groups-${mode}`);
+  container.addEventListener('input', () => schedulePreview(mode));
+  container.addEventListener('change', () => schedulePreview(mode));
+  if (mode !== 'download') return;
+  // 这些参数会改变轨道集合或排序: 变了下标就不再指向原来那条, 已展开的选轨面板必须重取。
+  const orderAffecting = new Set([
+    'encoding-priority', 'dfn-priority', 'video-ascending', 'audio-ascending',
+    'video-only', 'audio-only', 'audio-language',
+    'use-tv-api', 'use-app-api', 'use-intl-api',
+    'allow-8k', 'allow-dolby', 'allow-hires', 'allow-av1', 'force-hevc'
+  ]);
+  container.addEventListener('change', event => {
+    if (!orderAffecting.has(event.target?.dataset?.name)) return;
+    state.tracks = { video: {}, audio: {}, subtitles: {} };
+    state.trackCache = {};
+    renderPages();
+    toast('排序参数变了，选轨已重置，请重新展开选择');
+  });
+}
+
+/* ---------- 提交 ---------- */
+async function submit(request, mode) {
+  if (request.blocked) {
+    $(`#error-${mode}`).textContent = request.blocked;
+    return;
+  }
+  const result = await api('/api/run', request);
+  if (!result.ok) {
+    $(`#error-${mode}`).textContent = result.error || '提交失败';
+    return;
+  }
+  showLaunched(result.command);
+}
+
+function showLaunched(command) {
+  document.body.innerHTML = `
+    <header><div class="brand">BBDownT <span class="muted">参数助手</span></div></header>
+    <main>
+      <div class="card launched">
+        <h1>已开始，本页可以关闭</h1>
+        <p class="muted">子进程已经启动，输出与进度都在你启动 BBDownT 的那个终端里。</p>
+        <div class="cmd">${escapeHtml(command)}</div>
+        <p class="muted" style="margin-top:14px">本进程会在下载结束后随子进程一起退出。</p>
+      </div>
+    </main>`;
+}
+
+/* ---------- 登录 ---------- */
+async function startLogin(kind) {
+  $('#login-state').textContent = '正在生成二维码…';
+  const result = await api('/api/login/start', { kind });
+  if (!result.ok) {
+    $('#login-state').textContent = '';
+    $('#login-message').innerHTML = `<span class="error">${escapeHtml(result.error)}</span>`;
+    return;
+  }
+  const qr = $('#login-qr');
+  qr.src = '/api/login/qr.png?t=' + Date.now();
+  qr.classList.remove('hidden');
+  $('#login-state').textContent = kind === 'tv' ? 'TV 登录' : 'WEB 登录';
+  $('#login-message').textContent = '等待扫码…';
+  clearInterval(state.loginTimer);
+  state.loginTimer = setInterval(pollLogin, 1500);
+}
+
+async function pollLogin() {
+  const result = await api('/api/login/status');
+  const message = $('#login-message');
+  if (result.phase === 'waiting') message.textContent = '等待扫码…';
+  else if (result.phase === 'scanned') message.textContent = '已扫码，请在手机上确认…';
+  else if (result.phase === 'success') {
+    clearInterval(state.loginTimer);
+    message.innerHTML = '<span class="ok">登录成功，凭据已写入程序目录。</span>';
+    $('#login-qr').classList.add('hidden');
+    loadStatus();
+  } else if (result.phase === 'expired') {
+    clearInterval(state.loginTimer);
+    message.innerHTML = '<span class="error">二维码已过期，请重新点一次登录。</span>';
+    $('#login-qr').classList.add('hidden');
+  } else if (result.phase === 'failed') {
+    clearInterval(state.loginTimer);
+    message.innerHTML = `<span class="error">登录失败：${escapeHtml(result.message || '接口返回异常')}</span>`;
+  }
+}
+
+/* ---------- 目录选择 ---------- */
+async function openDir(path) {
+  const result = await api('/api/dirs?path=' + encodeURIComponent(path || ''));
+  if (!result.ok) { toast(result.error || '无法读取目录'); return; }
+  state.dirPath = result.path;
+  $('#dir-path').textContent = result.path;
+  const list = $('#dir-list');
+  list.innerHTML = '';
+  (result.drives || []).forEach(drive => {
+    const item = document.createElement('div');
+    item.textContent = '💽 ' + drive;
+    item.addEventListener('click', () => openDir(drive));
+    list.appendChild(item);
+  });
+  (result.directories || []).forEach(name => {
+    const item = document.createElement('div');
+    item.textContent = '📁 ' + name;
+    item.addEventListener('click', () => openDir(result.path.replace(/[\\/]$/, '') + '/' + name));
+    list.appendChild(item);
+  });
+  if (!result.directories.length && !result.drives?.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = '（没有子目录）';
+    list.appendChild(empty);
+  }
+  $('#ud-dir-picker').classList.remove('hidden');
+  $('#dir-up').onclick = () => result.parent && openDir(result.parent);
+  $('#dir-choose').onclick = () => {
+    $('#ud-dir').value = result.path;
+    $('#ud-dir-picker').classList.add('hidden');
+    schedulePreview('ud');
+  };
+}
+
+/* ---------- 日志 ---------- */
+function openLog() {
+  // 日志是 ud 页目录浏览下方的普通卡片, 不再用浮层; 顶栏按钮只负责跳过去。
+  switchTab('ud');
+  $('#log-panel')?.scrollIntoView({ block: 'start' });
+  const pre = $('#log-lines');
+  if (pre) pre.scrollTop = pre.scrollHeight;
+}
+
+async function pollLogs() {
+  const pre = $('#log-lines');
+  if (!pre) return;
+  try {
+    const result = await api('/api/logs?since=' + state.logSeq);
+    if (!result.ok || !result.lines?.length) return;
+    state.logSeq = result.next;
+    const nearBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 60;
+    for (const line of result.lines) pre.textContent += line.text + '\n';
+    if (pre.textContent.length > 200000) pre.textContent = pre.textContent.slice(-120000);
+    const stateLine = $('#log-state');
+    if (stateLine) stateLine.textContent = `已接收 ${state.logSeq} 行`;
+    if (nearBottom) pre.scrollTop = pre.scrollHeight;
+  } catch (error) {
+    // 服务停掉后轮询自然失败, 页面此时已经切到“已启动”或关闭, 不再打扰用户。
+  }
+}
+
+/* ---------- 初始化 ---------- */
+function switchTab(name) {
+  $$('nav button').forEach(button => button.classList.toggle('active', button.dataset.tab === name));
+  ['download', 'ud', 'login', 'maintain'].forEach(tab => {
+    $(`#tab-${tab}`).classList.toggle('hidden', tab !== name);
+  });
+  if (name === 'download') schedulePreview('download');
+  if (name === 'ud') schedulePreview('ud');
+}
+
+async function loadStatus() {
+  const status = await api('/api/status');
+  $('#status-line').innerHTML = `v${escapeHtml(status.version)} · ${status.hasWebCookie ? 'WEB 已登录' : 'WEB 未登录'} · ${status.hasTvToken ? 'TV 已登录' : 'TV 未登录'} · ${escapeHtml(status.workDir)}`;
+  const tools = status.tools || {};
+  state.tools = tools;
+  const mark = ok => ok ? '<span class="good">✓</span>' : '<span class="bad">✗</span>';
+  const parts = [
+    `ffmpeg ${mark(tools.ffmpeg)}`,
+    `ffprobe ${mark(tools.ffprobe)}`,
+    `mp4box ${mark(tools.mp4box)}`,
+    `aria2c ${mark(tools.aria2c)}`
+  ];
+  const missingCritical = !tools.ffmpeg;
+  const hint = $('#tool-hint');
+  hint.classList.remove('hidden');
+  hint.classList.toggle('warn', missingCritical);
+  hint.innerHTML = `运行依赖：${parts.join(' · ')}` +
+    (missingCritical
+      ? '<br>找不到 ffmpeg：默认混流会直接失败。请把 ffmpeg 放进 PATH（或程序目录），或在“--ffmpeg-path”里填完整路径。'
+      : '') +
+    (!tools.ffprobe ? '<br><span class="muted">没有 ffprobe：--metadata-only / 试看完整性校验会降级或拒绝。</span>' : '') +
+    (!tools.aria2c ? '<br><span class="muted">没有 aria2c：默认内置下载器不受影响，已隐藏 --use-aria2c / --aria2c-args。</span>' : '') +
+    (!tools.mp4box ? '<br><span class="muted">没有 mp4box：默认 ffmpeg 混流不受影响，已隐藏 --use-mp4box。</span>' : '');
+}
+
+async function init() {
+  $$('nav button').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
+  $('#log-toggle').addEventListener('click', openLog);
+  $('#log-clear').addEventListener('click', () => { $('#log-lines').textContent = ''; });
+  setInterval(pollLogs, 1000);
+  pollLogs();
+
+  const schema = await api('/api/schema');
+  state.schema = schema.options || [];
+  try { await loadStatus(); } catch (error) { /* 状态读不到就按“工具全在”渲染 */ }
+  renderOptions($('#groups-download'), 'download');
+  renderOptions($('#groups-ud'), 'ud');
+  bindInputs('download');
+  bindInputs('ud');
+
+  $('#url').addEventListener('input', () => {
+    state.parsed = null;
+    state.pages.clear();
+    state.pagesTouched = false;
+    state.series.clear();
+    state.episodeCache.clear();
+    state.tracks = { video: {}, audio: {}, subtitles: {} };
+    state.trackCache = {};
+    $('#page-manual').value = '';
+    $('#series-manual').value = '';
+    renderPages();
+    renderSeries();
+    updatePageLock();
+    $('#parse-info').textContent = '';
+    schedulePreview('download');
+  });
+  $('#page-manual').addEventListener('input', () => schedulePreview('download'));
+  $('#series-manual').addEventListener('input', () => { updatePageLock(); schedulePreview('download'); });
+
+  $('#parse-btn').addEventListener('click', async () => {
+    if (!currentUrl()) { toast('先填视频地址'); return; }
+    $('#parse-info').textContent = '正在解析…（日志见「追更 / ud」页）';
+    const result = await api('/api/parse', { url: currentUrl() });
+    if (!result.ok) {
+      $('#parse-info').innerHTML = `<span class="error">解析失败：${escapeHtml(result.error)}。可直接手填 -p / -S。</span>`;
+      return;
+    }
+    state.parsed = result.data;
+    state.pages.clear();
+    state.pagesTouched = false;
+    state.series.clear();
+    state.episodeCache.clear();
+    state.tracks = { video: {}, audio: {}, subtitles: {} };
+    state.trackCache = {};
+    updatePageLock();
+    $('#parse-info').innerHTML = `<span class="ok">${escapeHtml(result.data.title)}</span> <span class="muted">· ${result.data.pages.length} 个分P · ${escapeHtml(result.data.apiType)}</span>`;
+    renderPages();
+    renderSeries();
+    schedulePreview('download');
+  });
+
+  $$('[data-pages]').forEach(button => button.addEventListener('click', () => {
+    if (!state.parsed) return;
+    if (button.dataset.pages === 'all') {
+      state.pagesTouched = true;
+      state.parsed.pages.forEach(page => state.pages.add(page.index));
+    }
+    if (button.dataset.pages === 'none') {
+      state.pagesTouched = false;
+      state.pages.clear();
+    }
+    if (button.dataset.pages === 'last') {
+      state.pagesTouched = true;
+      state.pages.clear();
+      const last = state.parsed.pages[state.parsed.pages.length - 1];
+      if (last) state.pages.add(last.index);
+    }
+    renderPages();
+    schedulePreview('download');
+  }));
+
+  $('#copy-download').addEventListener('click', () => copy($('#preview-download').textContent));
+  $('#copy-ud').addEventListener('click', () => copy($('#preview-ud').textContent));
+  $('#run-download').addEventListener('click', async () => {
+    const check = await refreshPreview('download');
+    if (!check.ok) return;
+    submit(downloadRequest(), 'download');
+  });
+  $('#run-ud').addEventListener('click', async () => {
+    const check = await refreshPreview('ud');
+    if (!check.ok) return;
+    submit(udRequest(), 'ud');
+  });
+
+  $('#ud-browse').addEventListener('click', () => openDir($('#ud-dir').value.trim()));
+  $('#dir-close').addEventListener('click', () => $('#ud-dir-picker').classList.add('hidden'));
+
+  $('#login-web').addEventListener('click', () => startLogin('web'));
+  $('#login-tv').addEventListener('click', () => startLogin('tv'));
+
+  $('#run-update').addEventListener('click', async () => {
+    const result = await api('/api/run', { command: 'update' });
+    if (!result.ok) { $('#update-state').textContent = result.error || '提交失败'; return; }
+    showLaunched(result.command);
+  });
+  $('#run-migrate').addEventListener('click', async () => {
+    const result = await api('/api/run', { command: 'migrate' });
+    if (!result.ok) { $('#migrate-state').textContent = result.error || '提交失败'; return; }
+    showLaunched(result.command);
+  });
+}
+
+function copy(text) {
+  if (!text || text.startsWith('（')) return;
+  navigator.clipboard?.writeText(text).then(() => toast('已复制'), () => toast('复制失败，请手动选中'));
+}
+
+init();
+</script>
+</body>
+</html>

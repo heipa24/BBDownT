@@ -34,6 +34,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 图形参数助手的单页: 内嵌进程序集, dotnet tool 安装后不需要额外的 wwwroot 目录 -->
+    <Content Remove="Gui\GuiPage.html" />
+    <EmbeddedResource Include="Gui\GuiPage.html" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="BBDownT.Tests" />
   </ItemGroup>
 

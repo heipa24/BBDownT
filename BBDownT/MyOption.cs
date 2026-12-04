@@ -94,6 +94,20 @@ internal class MyOption
     internal string? SelectSeries { get; set; }
     internal bool SelectSeriesSpecified { get; set; }
     /// <summary>
+    /// 图形参数助手按分P指定的视频/音频轨道序号: 页号 -> 排序后轨道列表的下标。
+    /// 给了就不再进 <see cref="Program"/> 的 -ia 提问, 缺失的一项按 0 处理。
+    /// internal: 同 SelectSeries, 不该成为 HTTP 任务可设置的字段。
+    /// </summary>
+    internal Dictionary<int, int> SelectVideoByPage { get; set; } = new();
+
+    internal Dictionary<int, int> SelectAudioByPage { get; set; } = new();
+
+    /// <summary>
+    /// 按分P指定要下载的字幕 id(与 -ia 多选的结果同源)。空集合表示"这一P不要字幕"。
+    /// </summary>
+    internal Dictionary<int, HashSet<string>> SelectSubtitleByPage { get; set; } = new();
+
+    /// <summary>
     /// 追更独占模式下只处理 bbdownt.json 已记载的这些分P；不来自命令行，故 internal 不进 API JSON。
     /// </summary>
     internal List<int>? UpdateRecordedPages { get; set; }
@@ -186,6 +200,10 @@ internal class MyOption
         // 系列选择不随批量复制扩散: 子任务自己就是一季, 再带 -S 会递归展开
         copy.SelectSeries = null;
         copy.SelectSeriesSpecified = false;
+        // 选轨按分P号索引, 套到同系列的另一部视频上只会静默选错轨道
+        copy.SelectVideoByPage = new();
+        copy.SelectAudioByPage = new();
+        copy.SelectSubtitleByPage = new();
         // SetUpWork has already normalized these legacy switches on the parent.
         // Replaying them would append filename suffixes or proxy arguments again.
         copy.AddDfnSubfix = false;

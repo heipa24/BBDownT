@@ -12,27 +12,12 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Linq;
 using BBDownT.Core.Util;
+using BBDownT.Gui;
 
 namespace BBDownT;
 
 internal static class BBDownTLoginUtil
 {
-    private static async Task<LoginStatusResult> GetLoginStatusAsync(string qrcodeKey)
-    {
-        string queryUrl = $"https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key={qrcodeKey}&source=main-fe-header";
-        using var request = new HttpRequestMessage(HttpMethod.Get, queryUrl);
-        HTTPUtil.ApplyWebRequestHeaders(request, queryUrl, sendCookie: false, forceAuthenticatedProfile: true);
-        request.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com/");
-        request.Headers.CacheControl = CacheControlHeaderValue.Parse("no-cache");
-
-        using var response = (await HTTPUtil.AppHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CallCancel.Token)).EnsureSuccessStatusCode();
-        var responseBody = await response.Content.ReadAsStringAsync();
-        var setCookieHeaders = response.Headers.TryGetValues("Set-Cookie", out var values)
-            ? values.ToArray()
-            : [];
-        return new LoginStatusResult(responseBody, setCookieHeaders);
-    }
-
     public static async Task LoginWEB(LoginQr qr)
     {
         string? qrImagePath = null;
@@ -40,60 +25,36 @@ internal static class BBDownTLoginUtil
         var cancel = InterruptGate.Begin();
         try
         {
-            AuthenticatedWebProfileStore.Configure(Program.APP_DIR);
             Log("获取登录地址...");
-            string loginUrl = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate?source=main-fe-header";
-            string url = JsonDocument.Parse(await HTTPUtil.GetAuthenticatedWebSourceAsync(loginUrl)).RootElement.GetProperty("data").GetProperty("url").ToString();
-            string qrcodeKey = GetQueryString("qrcode_key", url);
-            //Log(oauthKey);
-            //Log(url);
-            bool flag = false;
+            // 二维码生成与轮询都在 GuiLoginSession 里, 这里只负责终端呈现与文案。
+            using var session = await GuiLoginSession.StartWebAsync();
             Log("生成二维码...");
-            using var qrCodeData = CreateQrCodeData(url);
-            qrImagePath = await ShowQrCodeAsync(qrCodeData, qr);
+            qrImagePath = await ShowQrCodeAsync(session.Qr, qr);
 
+            bool scanned = false;
             while (true)
             {
                 cancel.ThrowIfCancellationRequested();
                 await Task.Delay(1000, cancel);
-                var loginStatus = await GetLoginStatusAsync(qrcodeKey);
-                string w = loginStatus.ResponseBody;
-                int code = JsonDocument.Parse(w).RootElement.GetProperty("data").GetProperty("code").GetInt32();
-                if (code == 86038)
+                var phase = await session.PollAsync();
+                if (phase == GuiLoginPhase.Waiting) continue;
+                if (phase == GuiLoginPhase.Scanned)
+                {
+                    if (!scanned)
+                    {
+                        Log("扫码成功, 请确认...");
+                        scanned = true;
+                    }
+                    continue;
+                }
+                if (phase == GuiLoginPhase.Expired)
                 {
                     LogColor("二维码已过期, 请重新执行登录指令.");
                     break;
                 }
-                else if (code == 86101) //等待扫码
-                {
-                    continue;
-                }
-                else if (code == 86090) //等待确认
-                {
-                    if (!flag)
-                    {
-                        Log("扫码成功, 请确认...");
-                        flag = !flag;
-                    }
-                }
-                else
-                {
-                    using var loginDoc = JsonDocument.Parse(w);
-                    var loginData = loginDoc.RootElement.GetProperty("data");
-                    string cc = loginData.GetProperty("url").ToString();
-                    string? refreshToken = loginData.TryGetProperty("refresh_token", out var refreshTokenElement)
-                        ? refreshTokenElement.GetString()
-                        : null;
-                    Log("登录成功");
-                    var cookie = BBDownTCookieRefreshUtil.NormalizeLoginCookie(cc, refreshToken, loginStatus.SetCookieHeaders);
-                    if (!BBDownTCookieRefreshUtil.HasRequiredLoginCookies(cookie))
-                    {
-                        throw new InvalidOperationException("登录响应缺少SESSDATA或bili_jct，未覆盖现有Cookie文件。");
-                    }
-
-                    await File.WriteAllTextAsync(Path.Combine(Program.APP_DIR, "BBDownT.data"), cookie);
-                    break;
-                }
+                if (phase == GuiLoginPhase.Failed) throw new InvalidOperationException(session.Message ?? "登录失败");
+                Log("登录成功");
+                break;
             }
         }
         // 中断不是登录失败: 不写 Cookie、不刷红, 收尾照常删临时二维码
@@ -112,47 +73,25 @@ internal static class BBDownTLoginUtil
         var cancel = InterruptGate.Begin();
         try
         {
-            string loginUrl = "https://passport.snm0516.aisee.tv/x/passport-tv-login/qrcode/auth_code";
-            string pollUrl = "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll";
-            var parms = GetTVLoginParms();
             Log("获取登录地址...");
-            byte[] responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(loginUrl,
-                new FormUrlEncodedContent(parms.ToDictionary()), cancel)).Content.ReadAsByteArrayAsync();
-            string web = Encoding.UTF8.GetString(responseArray);
-            string url = JsonDocument.Parse(web).RootElement.GetProperty("data").GetProperty("url").ToString();
-            string authCode = JsonDocument.Parse(web).RootElement.GetProperty("data").GetProperty("auth_code").ToString();
+            using var session = await GuiLoginSession.StartTvAsync();
             Log("生成二维码...");
-            using var qrCodeData = CreateQrCodeData(url);
-            qrImagePath = await ShowQrCodeAsync(qrCodeData, qr);
-            parms.Set("auth_code", authCode);
-            parms.Set("ts", GetTimeStamp(true));
-            parms.Remove("sign");
-            parms.Add("sign", GetSign(ToQueryString(parms)));
+            qrImagePath = await ShowQrCodeAsync(session.Qr, qr);
+
             while (true)
             {
                 cancel.ThrowIfCancellationRequested();
                 await Task.Delay(1000, cancel);
-                responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(pollUrl,
-                    new FormUrlEncodedContent(parms.ToDictionary()), cancel)).Content.ReadAsByteArrayAsync();
-                web = Encoding.UTF8.GetString(responseArray);
-                string code = JsonDocument.Parse(web).RootElement.GetProperty("code").ToString();
-                if (code == "86038")
+                var phase = await session.PollAsync();
+                if (phase == GuiLoginPhase.Waiting) continue;
+                if (phase == GuiLoginPhase.Expired)
                 {
                     LogColor("二维码已过期, 请重新执行登录指令.");
                     break;
                 }
-                else if (code == "86039") //等待扫码
-                {
-                    continue;
-                }
-                else
-                {
-                    string cc = JsonDocument.Parse(web).RootElement.GetProperty("data").GetProperty("access_token").ToString();
-                    Log("登录成功: AccessToken=" + cc);
-                    //导出cookie
-                    await File.WriteAllTextAsync(Path.Combine(Program.APP_DIR, "BBDownTTV.data"), "access_token=" + cc);
-                    break;
-                }
+                if (phase == GuiLoginPhase.Failed) throw new InvalidOperationException(session.Message ?? "登录失败");
+                Log("登录成功: AccessToken=" + session.AccessToken);
+                break;
             }
         }
         // 中断不是登录失败: 不写 Cookie、不刷红, 收尾照常删临时二维码
@@ -175,9 +114,6 @@ internal static class BBDownTLoginUtil
         ConsoleState.Restore();
         Environment.Exit(130);
     }
-
-    private static QRCodeData CreateQrCodeData(string url) =>
-        new QRCodeGenerator().CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
 
     /// <summary>
     /// 呈现二维码：默认只在终端画字符图；-img 改成把图片写进临时目录交给系统默认查看器，
@@ -247,8 +183,6 @@ internal static class BBDownTLoginUtil
             // 查看器可能还占着文件，而登录流程已经收尾，不值得为此抛错。
         }
     }
-
-    private readonly record struct LoginStatusResult(string ResponseBody, string[] SetCookieHeaders);
 }
 
 /// <summary>

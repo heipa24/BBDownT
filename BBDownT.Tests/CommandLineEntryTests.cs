@@ -1,3 +1,5 @@
+using System.CommandLine;
+
 namespace BBDownT.Tests;
 
 public class CommandLineEntryTests
@@ -450,12 +452,73 @@ public class CommandLineEntryTests
         Assert.Contains("二维码渲染方式无效", result.Error);
     }
 
+    [Fact]
+    public async Task GuiSubcommand_InvokesTheGuiEntryPoint()
+    {
+        var result = await Invoke(["gui"], config: "", withGui: true);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(1, result.GuiCalls);
+        Assert.Equal(0, result.DownloadCalls);
+    }
+
+    [Fact]
+    public async Task BareInvocation_InARedirectedConsole_KeepsTheMissingUrlError()
+    {
+        // 裸跑只在真终端里进图形参数助手; 输出被重定向(脚本/测试)时仍然报缺地址。
+        var result = await Invoke([], withGui: true);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(0, result.GuiCalls);
+        Assert.Contains("BBDownT <url> [选项]", result.Error);
+    }
+
+    [Fact]
+    public async Task SelectionOptions_BindTracksPerPage()
+    {
+        var result = await Invoke(
+            ["fixture", "--select-video", "1:2;3:1", "--select-audio", "1:0", "--select-subtitle", "1:zh-Hans,en;3:"]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(1, result.DownloadCalls);
+        var option = Assert.IsType<MyOption>(result.Option);
+        Assert.Equal(2, option.SelectVideoByPage[1]);
+        Assert.Equal(1, option.SelectVideoByPage[3]);
+        Assert.Equal(0, option.SelectAudioByPage[1]);
+        Assert.Equal(new[] { "en", "zh-Hans" }, option.SelectSubtitleByPage[1].OrderBy(id => id, StringComparer.Ordinal));
+        Assert.Empty(option.SelectSubtitleByPage[3]);
+    }
+
+    [Fact]
+    public async Task InvalidSelectionValue_IsRejectedBeforeTheDownload()
+    {
+        var result = await Invoke(["fixture", "--select-video", "1:-1"]);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("--select-video", result.Error);
+        Assert.Equal(0, result.DownloadCalls);
+    }
+
+    [Fact]
+    public void UpdateDownloaded_RejectsTrackSelection()
+    {
+        var option = new MyOption();
+        option.SelectAudioByPage[1] = 0;
+
+        var error = UpdateDownloaded.Validate(option);
+
+        Assert.NotNull(error);
+        Assert.Contains("选轨参数", error);
+    }
+
     private static async Task<InvocationResult> Invoke(
         string[] args,
         string? config = null,
         int migrationExitCode = 0,
         int updateExitCode = 0,
-        int setUpdateSourceExitCode = 0)
+        int setUpdateSourceExitCode = 0,
+        bool withGui = false,
+        int guiExitCode = 0)
     {
         var originalOutput = Console.Out;
         var originalError = Console.Error;
@@ -467,8 +530,18 @@ public class CommandLineEntryTests
         var downloads = 0;
         var setUpdateSources = 0;
         var logins = 0;
+        var guis = 0;
         MyOption? bound = null;
         LoginQr? loginRequest = null;
+        Func<RootCommand, Task<int>>? gui = null;
+        if (withGui)
+        {
+            gui = _ =>
+            {
+                guis++;
+                return Task.FromResult(guiExitCode);
+            };
+        }
         try
         {
             if (config is not null)
@@ -501,8 +574,9 @@ public class CommandLineEntryTests
                 loginRequest = qr;
                 return Task.CompletedTask;
             },
-            _ => Task.CompletedTask);
-            return new InvocationResult(code, output.ToString(), error.ToString(), migrations, updates, downloads, setUpdateSources, logins, loginRequest, bound);
+            _ => Task.CompletedTask,
+            gui);
+            return new InvocationResult(code, output.ToString(), error.ToString(), migrations, updates, downloads, setUpdateSources, logins, guis, loginRequest, bound);
         }
         finally
         {
@@ -513,5 +587,5 @@ public class CommandLineEntryTests
     }
 
     private sealed record InvocationResult(
-        int ExitCode, string Output, string Error, int MigrationCalls, int UpdateCalls, int DownloadCalls, int SetUpdateSourceCalls, int LoginCalls, LoginQr? LoginRequest, MyOption? Option);
+        int ExitCode, string Output, string Error, int MigrationCalls, int UpdateCalls, int DownloadCalls, int SetUpdateSourceCalls, int LoginCalls, int GuiCalls, LoginQr? LoginRequest, MyOption? Option);
 }
