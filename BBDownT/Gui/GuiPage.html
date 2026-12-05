@@ -47,6 +47,10 @@
   details.card > summary::before { content: "▸"; color: var(--muted); }
   details.card[open] > summary::before { content: "▾"; }
   details.card > .card-body { padding: 0 16px 14px; }
+  #pages-card.tracks-only #pages-buttons,
+  #pages-card.tracks-only .inline,
+  #pages-card.tracks-only #page-note,
+  #pages-card.tracks-only #pages .page > input[type="checkbox"] { display: none; }
   .card h2 { font-size: 15px; margin: 0 0 8px; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row .spacer { flex: 1; }
@@ -170,8 +174,8 @@
 
     <details id="pages-card" class="card" open>
       <summary class="row">
-        <h2 style="margin:0">分P</h2>
-        <span class="muted">勾选后生成 -p</span>
+        <h2 id="pages-title" style="margin:0">分P</h2>
+        <span id="pages-subtitle" class="muted">勾选后生成 -p</span>
         <span id="pages-count" class="muted"></span>
         <div class="spacer" style="flex:1"></div>
         <span id="pages-buttons" class="row">
@@ -202,6 +206,10 @@
         <div class="inline">
           <span class="muted">或手填 -S</span>
           <input id="series-manual" type="text" placeholder="季名=1-3,分区名=ALL">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="series-tracks-btn" class="ghost" disabled>打开系列选轨（按 P 号）</button>
+          <span class="muted">同一份轨道会套到本次选中的每一季/分区视频。</span>
         </div>
       </div>
     </details>
@@ -319,6 +327,8 @@ const state = {
   pagesTouched: false,
   // key(season:id / section:id) -> { name, kind, id, spec }；-S 的每一季/分区一条。
   series: new Map(),
+  // -S 下把分P卡片切成“只看选轨”的模式；不改 -p，只借用每一P的轨道按钮。
+  seriesTracksOpen: false,
   episodeCache: new Map(), // seriesKey -> [{index,title,pageCount}]
   tracks: { video: {}, audio: {}, subtitles: {} },
   trackCache: {},      // page -> data
@@ -516,6 +526,7 @@ function parseSpec(spec, count) {
 function updatePagesCount() {
   const label = $('#pages-count');
   if (!label) return;
+  if ($('#pages-card')?.classList.contains('tracks-only')) { label.textContent = ''; return; }
   if (!state.parsed?.pages.length) { label.textContent = ''; return; }
   const total = state.parsed.pages.length;
   const selected = state.pagesTouched ? state.pages.size : total;
@@ -832,11 +843,21 @@ function updatePageLock() {
   const manualPage = $('#page-manual')?.value.trim() || '';
   const locked = !!manualSeries || state.series.size > 0;
   const pageActive = state.pagesTouched || !!manualPage;
+  if (!locked) state.seriesTracksOpen = false;
+  const tracksOnly = locked && state.seriesTracksOpen;
+  $('#pages-card')?.classList.toggle('tracks-only', tracksOnly);
+  if ($('#pages-title')) $('#pages-title').textContent = tracksOnly ? '系列选轨（按 P 号）' : '分P';
+  if ($('#pages-subtitle')) {
+    $('#pages-subtitle').textContent = tracksOnly
+      ? '轨道会套到本次选中的每一季/分区'
+      : '勾选后生成 -p';
+  }
   // 互斥的两张卡片做成手风琴: 用了 -S 就折起分P, 用了 -p 就折起系列;
   // 默认(刚解析完/都没动)两张都展开, 不把“默认 ALL”误当成用户选了 -p。
+  // -S 下点“系列选轨”时例外: 分P卡片以只读轨道模式展开, 不再参与 -p。
   if ($('#pages-card') && $('#series-card')) {
     if (locked) {
-      $('#pages-card').open = false;
+      $('#pages-card').open = tracksOnly;
       $('#series-card').open = true;
     } else if (pageActive) {
       $('#pages-card').open = true;
@@ -845,6 +866,11 @@ function updatePageLock() {
       $('#pages-card').open = true;
       $('#series-card').open = true;
     }
+  }
+  const tracksButton = $('#series-tracks-btn');
+  if (tracksButton) {
+    tracksButton.disabled = !locked || !state.parsed?.pages.length;
+    tracksButton.textContent = tracksOnly ? '收起系列选轨' : '打开系列选轨（按 P 号）';
   }
   if ($('#page-note')) {
     $('#page-note').textContent = locked
@@ -1154,6 +1180,13 @@ async function init() {
   });
   $('#page-manual').addEventListener('input', () => { updatePagesCount(); schedulePreview('download'); });
   $('#series-manual').addEventListener('input', () => { updatePageLock(); schedulePreview('download'); });
+  $('#series-tracks-btn').addEventListener('click', () => {
+    if (!state.series.size && !$('#series-manual')?.value.trim()) { toast('先选 -S 再设置系列选轨'); return; }
+    if (!state.parsed?.pages.length) { toast('当前地址没有分P，无法加载选轨'); return; }
+    state.seriesTracksOpen = !state.seriesTracksOpen;
+    updatePageLock();
+    if (state.seriesTracksOpen) $('#pages-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   $('#parse-btn').addEventListener('click', async () => {
     if (!currentUrl()) { toast('先填视频地址'); return; }
