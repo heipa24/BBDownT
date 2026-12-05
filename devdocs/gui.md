@@ -66,7 +66,7 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 
 ### `-p` / `-S` 的映射
 
-`-S` 与 `-p` 在入口就是互斥的（`SeriesBatchDownload.ValidateOptions`）；GUI 额外把 `-S` 的值只写在 `select-series` 里，避免表单同时提交两者。页面检测到 `-S`（勾了任何季/分区，或手填了 `-S`）后**绝不写 `-p`**，同时禁用分P勾选框、`-p` 手填框与分P按钮，并在分P卡片下提示“已用 -S：与 -p 互斥”。取消所有 `-S` 后自动恢复。
+`-S` 与 `-p` 在入口就是互斥的（`SeriesBatchDownload.ValidateOptions`）；GUI 额外把 `-S` 的值只写在 `select-series` 里，避免表单同时提交两者。页面检测到 `-S`（勾了任何季/分区，或手填了 `-S`）后**绝不写 `-p`**，同时禁用分P勾选框、`-p` 手填框与分P按钮，并自动折叠分P卡片；使用 `-p`（手填或动过分P勾选）时反过来折叠系列卡片。刚解析完、两侧都没动时两张卡片保持展开，不把默认的 `-p ALL` 误判成用户选择。取消所有 `-S` 后自动恢复。
 
 `-S` 下每P的“选轨”仍可用：`updatePageLock` 只禁用分P自己的勾选框，不碰选轨面板里的 radio/checkbox；轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
 

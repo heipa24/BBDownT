@@ -41,6 +41,12 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     padding: 14px 16px; margin-bottom: 14px;
   }
+  details.card { padding: 0; }
+  details.card > summary { padding: 14px 16px; list-style: none; cursor: pointer; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: "▸"; color: var(--muted); }
+  details.card[open] > summary::before { content: "▾"; }
+  details.card > .card-body { padding: 0 16px 14px; }
   .card h2 { font-size: 15px; margin: 0 0 8px; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row .spacer { flex: 1; }
@@ -162,8 +168,8 @@
       <div id="parse-info" class="muted"></div>
     </div>
 
-    <div id="pages-card" class="card">
-      <div class="row">
+    <details id="pages-card" class="card" open>
+      <summary class="row">
         <h2 style="margin:0">分P</h2>
         <span class="muted">勾选后生成 -p</span>
         <span id="pages-count" class="muted"></span>
@@ -173,28 +179,32 @@
           <button class="ghost" data-pages="last">仅最后一P</button>
           <button class="ghost" data-pages="none">重置（全部）</button>
         </span>
+      </summary>
+      <div class="card-body">
+        <div id="pages" class="list"></div>
+        <div class="inline">
+          <span class="muted">或手填 -p</span>
+          <input id="page-manual" type="text" placeholder="8 / 1,2 / 3-5 / ALL / LAST">
+        </div>
+        <div class="desc">解析后每个分P可点“选轨”挑视频/音频/字幕，等价于 -ia 的逐项提问；不点就按程序默认。</div>
+        <div id="page-note" class="desc"></div>
       </div>
-      <div id="pages" class="list"></div>
-      <div class="inline">
-        <span class="muted">或手填 -p</span>
-        <input id="page-manual" type="text" placeholder="8 / 1,2 / 3-5 / ALL / LAST">
-      </div>
-      <div class="desc">解析后每个分P可点“选轨”挑视频/音频/字幕，等价于 -ia 的逐项提问；不点就按程序默认。</div>
-      <div id="page-note" class="desc"></div>
-    </div>
+    </details>
 
-    <div id="series-card" class="card">
-      <div class="row">
+    <details id="series-card" class="card" open>
+      <summary class="row">
         <h2 style="margin:0">系列 / 合集分区</h2>
         <span class="muted">勾选后生成 -S</span>
         <span id="series-count" class="muted"></span>
+      </summary>
+      <div class="card-body">
+        <div id="series" class="list"></div>
+        <div class="inline">
+          <span class="muted">或手填 -S</span>
+          <input id="series-manual" type="text" placeholder="季名=1-3,分区名=ALL">
+        </div>
       </div>
-      <div id="series" class="list"></div>
-      <div class="inline">
-        <span class="muted">或手填 -S</span>
-        <input id="series-manual" type="text" placeholder="季名=1-3,分区名=ALL">
-      </div>
-    </div>
+    </details>
 
     <div id="groups-download"></div>
 
@@ -819,7 +829,23 @@ function renderSeries() {
 /** 已用 -S 时与 -p 互斥: 只锁分P勾选和手填框, 每P的“选轨”仍可用来指定各子任务的轨道。 */
 function updatePageLock() {
   const manualSeries = $('#series-manual')?.value.trim() || '';
+  const manualPage = $('#page-manual')?.value.trim() || '';
   const locked = !!manualSeries || state.series.size > 0;
+  const pageActive = state.pagesTouched || !!manualPage;
+  // 互斥的两张卡片做成手风琴: 用了 -S 就折起分P, 用了 -p 就折起系列;
+  // 默认(刚解析完/都没动)两张都展开, 不把“默认 ALL”误当成用户选了 -p。
+  if ($('#pages-card') && $('#series-card')) {
+    if (locked) {
+      $('#pages-card').open = false;
+      $('#series-card').open = true;
+    } else if (pageActive) {
+      $('#pages-card').open = true;
+      $('#series-card').open = false;
+    } else {
+      $('#pages-card').open = true;
+      $('#series-card').open = true;
+    }
+  }
   if ($('#page-note')) {
     $('#page-note').textContent = locked
       ? '已用 -S：与 -p 互斥，分P 勾选不参与本次下载；选集请填在各季/分区条目里，每P的“选轨”仍会带进对应子任务。'
@@ -1151,7 +1177,10 @@ async function init() {
     schedulePreview('download');
   });
 
-  $$('[data-pages]').forEach(button => button.addEventListener('click', () => {
+  $$('[data-pages]').forEach(button => button.addEventListener('click', (event) => {
+    // 按钮在 <summary> 里: 阻止点击顺带把分P卡片折叠/展开。
+    event.preventDefault();
+    event.stopPropagation();
     if (!state.parsed) return;
     if (button.dataset.pages === 'all') {
       state.pagesTouched = true;
