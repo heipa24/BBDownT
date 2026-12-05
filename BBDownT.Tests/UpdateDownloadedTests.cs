@@ -371,6 +371,13 @@ public class UpdateDownloadedTests : IDisposable
     }
 
     [Fact]
+    public void Validate_RejectsSelectSeriesInsteadOfIgnoringIt()
+    {
+        Assert.NotNull(UpdateDownloaded.Validate(new MyOption { SelectSeries = "ALL", SelectSeriesSpecified = true }));
+        Assert.Null(UpdateDownloaded.Validate(new MyOption { SelectSeries = "ALL" }));
+    }
+
+    [Fact]
     public void Validate_AllowsDryRunAndPlainUpdate()
     {
         Assert.Null(UpdateDownloaded.Validate(new MyOption()));

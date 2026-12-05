@@ -37,6 +37,8 @@ internal static class UpdateDownloaded
         if (option.VideoOnly || option.AudioOnly) return "--video-only/--audio-only 不能与 update-downloaded 同时使用: 已存在的成品文件会被直接跳过, 没有可更新的内容";
         if (option.DownloadAll) return "--download-all 与 update-downloaded 不能同时使用";
         if (option.Interactive) return "update-downloaded 逐目录自动执行, 不支持 --interactive";
+        if (option.SelectSeriesSpecified)
+            return "-S/--select-series 只用于根命令下载; update-downloaded 按各目录 bbdownt.json 清单追更, 发现新季请用 -ns/--new-seasons";
         if (option.SelectVideoByPage.Count > 0 || option.SelectAudioByPage.Count > 0 || option.SelectSubtitleByPage.Count > 0)
             return "选轨参数(--select-video/--select-audio/--select-subtitle)只能用于单次下载: update-downloaded 逐目录自动执行, 不支持逐P选轨";
         if (option.DanmakuOnly && option.MetadataOnly) return "--danmaku-only 与 --metadata-only 不能同时使用";
