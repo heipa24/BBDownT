@@ -358,7 +358,11 @@ internal static class UpdateDownloaded
     /// <summary>
     /// 追更必须写回记录所在的目录本身。默认模板会在 WorkDir 下再拼一层 &lt;videoTitle&gt;:
     /// 季目录嵌在系列里(番剧/季)或目录名与标题不一致(同名电影顺延出的 "xxx1"、手工改过名的目录)时,
-    /// 都会在别处拼出一个新目录, 把整季重新下一遍。这里把成品根直接钉在 metadata 目录。
+    /// 都会在别处拼出一个新目录, 把整季重新下一遍。这里把成品根直接钉在 metadata 目录:
+    /// 用户没写 -F/-M 的那一侧换成以记录目录为根的绝对模板; 显式写了的保持原样(约定与当初下载一致),
+    /// WorkDir 挪到记录目录的父目录后相对模板仍会落回记录目录。
+    /// 同时置 <see cref="MyOption.SkipOutputDirectorySplit"/>: 记录目录的身份就是本次追更目标,
+    /// 同名目录分流(尤其是旧版 json 无 seasonId 时按文件探测)会把产物改道到 "原名1" 等嵌套目录。
     /// 分区清单的产物本来就在自己的目录里(WorkDir/FilePattern 已由 BuildChild 指定), 不动。
     /// </summary>
     internal static MyOption PinOutputToMetadataDir(MyOption child, BbdowntMetadata metadata)
@@ -367,8 +371,11 @@ internal static class UpdateDownloaded
             return child;
         var dir = Path.GetFullPath(metadata.Dir);
         child.WorkDir = Path.GetDirectoryName(dir) ?? child.WorkDir;
-        child.FilePattern = Path.Combine(dir, "<videoTitle>");
-        child.MultiFilePattern = Path.Combine(dir, "[P<pageNumber>]<pageTitle>");
+        if (string.IsNullOrWhiteSpace(child.FilePattern))
+            child.FilePattern = Path.Combine(dir, "<videoTitle>");
+        if (string.IsNullOrWhiteSpace(child.MultiFilePattern))
+            child.MultiFilePattern = Path.Combine(dir, "[P<pageNumber>]<pageTitle>");
+        child.SkipOutputDirectorySplit = true;
         return child;
     }
 

@@ -79,7 +79,7 @@ playurl（`ExtractTracksAsync`，每分P内调用）才是会员门槛：无大�
 
 默认模板过去用 `<pageNumberWithZero>`，而它的补零宽度是 `pagesCount.ToString().Length`（`Program.cs` 里 `pagesCount = vInfo.PagesInfo.Count`）——番剧更新集数跨过 9→10 就换宽度，同一集拼出另一个文件名，"已存在"检查失效而重下一遍（追更时集数一直在长，所以番剧最容易踩）。改用 `<pageNumber>` 后文件名与分P总数无关，这条漂移路径从源头消失；仍用 `-M` 自选 `<pageNumberWithZero>` 的用户得自己保证每次模板一致。
 
-因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物文件名仍由**当前** `-F/-M` 决定，`pages[].file` 只用于页选择，不回填旧文件名——自定义模板时应保持与当初一致，否则会重下一遍。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
+因此 `<目录>` 传仓库根还是传番剧目录本身只影响处理范围，不影响落盘路径。产物根始终钉在记录目录（`PinOutputToMetadataDir`）：用户没写 `-F/-M` 的那一侧直接钉成记录目录下的默认模板——默认模板会在 WorkDir 下再拼一层 `<videoTitle>`，季目录嵌在系列里、或目录名与标题不一致（同名电影顺延出的 "xxx1"、手工改过名的目录）时会在别处拼出新目录把整季重下一遍；显式给出了的那一侧保持原样，`pages[].file` 只用于页选择，不回填旧文件名——自定义模板时应保持与当初一致，否则会重下一遍。追更子任务同时禁用同名目录分流（`MyOption.SkipOutputDirectorySplit`，`ShouldSplitOutputDirectory` 与 `BuildMetadataRefreshPath` 都认这个标记）：记录目录本身就是本次追更目标，旧版 json 没有 `seasonId` 时按文件探测分流会把电影改道进 `原名1` 这类嵌套目录，让"已存在则跳过"失效。例外：`--export-metadata` 用 `pages[].file` 定位已存在的成片（模板漂移也能找到），`--apply-metadata` 干脆完全不碰模板，只按 sidecar 里记的名字配对，且全程不 chdir，因此与执行目录无关。
 
 逐目录串行，目录间等待 `--delay-per-video`（ud 没写该参数时由 `UpdateDownloadedBinder` 补成 3 秒默认，见 `UpdateDownloaded.DefaultDirectoryDelaySeconds`）；单项失败只计数不中断，末尾抛 `InvalidOperationException` 汇总，错误展示与根命令共用 `Program.RunWithFailureReportingAsync`。
 

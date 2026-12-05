@@ -85,6 +85,43 @@ public class UpdateDownloadedSeriesTests : IDisposable
         Assert.Equal(seriesDir, child.WorkDir);
         Assert.Equal(Path.Combine(seasonDir, "<videoTitle>"), child.FilePattern);
         Assert.Equal(Path.Combine(seasonDir, "[P<pageNumber>]<pageTitle>"), child.MultiFilePattern);
+        Assert.True(child.SkipOutputDirectorySplit);
+    }
+
+    [Fact]
+    public void PinOutputToMetadataDir_KeepsExplicitCustomTemplates()
+    {
+        var seriesDir = CreateSeries("罗小黑战记", seasonDirs: ["动画"]);
+        var seasonDir = Path.Combine(seriesDir, "动画");
+        var metadata = BbdowntMetadataReader.TryRead(seasonDir)!;
+
+        var parent = new MyOption
+        {
+            FilePattern = "<videoTitle>/<bvid>",
+            MultiFilePattern = "<videoTitle>/<bvid>_P<pageNumber>"
+        };
+        var child = UpdateDownloaded.PinOutputToMetadataDir(
+            UpdateDownloaded.BuildChild(parent, metadata, _root), metadata);
+
+        Assert.Equal("<videoTitle>/<bvid>", child.FilePattern);
+        Assert.Equal("<videoTitle>/<bvid>_P<pageNumber>", child.MultiFilePattern);
+        Assert.Equal(seriesDir, child.WorkDir);
+        Assert.True(child.SkipOutputDirectorySplit);
+    }
+
+    [Fact]
+    public void PinOutputToMetadataDir_PinsOnlyTheUnspecifiedTemplateSide()
+    {
+        var seriesDir = CreateSeries("罗小黑战记", seasonDirs: ["动画"]);
+        var seasonDir = Path.Combine(seriesDir, "动画");
+        var metadata = BbdowntMetadataReader.TryRead(seasonDir)!;
+
+        var child = UpdateDownloaded.PinOutputToMetadataDir(
+            UpdateDownloaded.BuildChild(new MyOption { FilePattern = "<videoTitle>/<bvid>" }, metadata, _root),
+            metadata);
+
+        Assert.Equal("<videoTitle>/<bvid>", child.FilePattern);
+        Assert.Equal(Path.Combine(seasonDir, "[P<pageNumber>]<pageTitle>"), child.MultiFilePattern);
     }
 
     [Fact]

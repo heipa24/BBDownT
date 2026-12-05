@@ -123,6 +123,13 @@ internal class MyOption
     /// 该标记不能有 HTTP 任务入口(同 BbdowntJsonDir/UpdateRecordedPages)。
     /// </summary>
     internal bool RefreshExistingDanmaku { get; set; }
+    /// <summary>
+    /// ud 追更子任务: 产物已钉回 bbdownt.json 记录所在目录, 同名目录分流(BangumiOutputDirectoryResolver)
+    /// 不再改道——记录目录的身份就是本次追更目标, 分流(尤其是旧版 json 无 seasonId 时按文件探测)
+    /// 会把产物送进"原名1"之类的嵌套新目录, 让"已存在则跳过"失效。
+    /// 只由 UpdateDownloaded.BuildChild/PinOutputToMetadataDir 置真; internal 且不进 HTTP 任务 JSON。
+    /// </summary>
+    internal bool SkipOutputDirectorySplit { get; set; }
     public string Language { get; set; } = "";
     public string? AudioLanguage { get; set; }
     public string UserAgent { get; set; } = "";

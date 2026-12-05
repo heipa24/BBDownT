@@ -1378,7 +1378,8 @@ partial class Program
     /// 只有真正要写正片文件的模式才做同名目录分流; 只刷元数据、导出 sidecar、抽弹幕/封面时不改用户的目录名。
     /// </summary>
     private static bool ShouldSplitOutputDirectory(MyOption myOption) =>
-        !myOption.MetadataOnly && !myOption.MetadataExport && !myOption.MetadataExportLocal
+        !myOption.SkipOutputDirectorySplit
+        && !myOption.MetadataOnly && !myOption.MetadataExport && !myOption.MetadataExportLocal
         && !myOption.MetadataApply && !myOption.DanmakuOnly && !myOption.CoverOnly;
 
     /// <summary>
@@ -1390,8 +1391,10 @@ partial class Program
         VInfo? vInfo = null)
     {
         var savePath = FormatSavePath(savePathFormat, title, null, null, p, pagesCount, apiType, pubTime);
-        // 只预测目录归属, 不在这里改名: 刷新校验可能最终决定不动文件
-        if (vInfo is not null) savePath = BangumiOutputDirectoryResolver.Reposition(savePath, vInfo, title);
+        // 只预测目录归属, 不在这里改名: 刷新校验可能最终决定不动文件。
+        // ud 子任务已钉回记录目录并禁用分流, 这里保持与下载分支一致(否则校验 A 文件而分支写 B 文件)
+        if (vInfo is not null && !myOption.SkipOutputDirectorySplit)
+            savePath = BangumiOutputDirectoryResolver.Reposition(savePath, vInfo, title);
         // DURL 分支不给路径加配音语言后缀, 只有 DASH 分支会
         if (parsedResult.Clips.Count == 0)
             savePath = AudioLanguageSelection.OutputPath(savePath, requestedAudioLanguage, myOption.AudioOnly && !myOption.VideoOnly);
