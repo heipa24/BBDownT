@@ -319,6 +319,12 @@ internal static class UpdateDownloaded
                 if (!string.IsNullOrWhiteSpace(page.File)) files[page.Page] = page.File!;
             }
             if (files.Count > 0) child.UpdateRecordedFiles = files;
+            // 分区子任务同样按记录重放弹幕: 记载过弹幕产物(或显式 --danmaku-only)就下载并覆盖已有文件。
+            // 缺了这两行, ud 对 UGC 合集目录既不补弹幕也不刷新弹幕, 与普通目录的追更语义不一致。
+            child.DownloadDanmaku = WillRefreshDanmaku(parent, metadata);
+            child.RefreshExistingDanmaku = true;
+            // 产物已钉在分区目录本身, 同名分流同样不应改道
+            child.SkipOutputDirectorySplit = true;
             return child;
         }
 

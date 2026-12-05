@@ -49,6 +49,10 @@ public class UpdateDownloadedUgcTests : IDisposable
 
     private string CreatePartition(string parent, string name,
         params (string bvid, string title, int global, int local, string file)[] sources)
+        => CreatePartition(parent, name, danmakuFormats: null, sources);
+
+    private string CreatePartition(string parent, string name, string? danmakuFormats,
+        params (string bvid, string title, int global, int local, string file)[] sources)
     {
         var dir = Path.Combine(parent, name);
         Directory.CreateDirectory(dir);
@@ -81,6 +85,7 @@ public class UpdateDownloadedUgcTests : IDisposable
             ["seriesTitle"] = "高中数学大合集",
             ["sources"] = array
         };
+        if (danmakuFormats is not null) json["danmakuFormats"] = danmakuFormats;
         File.WriteAllText(Path.Combine(dir, "bbdownt.json"), json.ToJsonString());
         return dir;
     }
@@ -150,5 +155,31 @@ public class UpdateDownloadedUgcTests : IDisposable
         Assert.Equal(17, child.Partition.GlobalIndex);
         Assert.Equal(1, child.Partition.LocalIndex);
         Assert.Equal("", child.Partition.SourceUrl);
+    }
+
+    [Fact]
+    public void BuildChild_Partition_ReplaysRecordedDanmakuAndSkipsSplit()
+    {
+        var dir = CreatePartition(root, "函数", "xml/ass", ("BV1o841117AL", "a", 17, 1, "[P17]1 a.mp4"));
+        var metadata = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(dir), new MyOption()).Single();
+
+        var child = UpdateDownloaded.BuildChild(new MyOption(), metadata, dir);
+
+        Assert.True(child.DownloadDanmaku, "分区 json 记载了弹幕产物, 常规 ud 也要重放 -dd, 否则补的新集没有弹幕");
+        Assert.True(child.RefreshExistingDanmaku, "ud 的语义就是刷新弹幕: 已存在的弹幕文件也要覆盖");
+        Assert.True(child.SkipOutputDirectorySplit, "产物钉在分区目录本身, 同名分流不应改道");
+    }
+
+    [Fact]
+    public void BuildChild_Partition_DanmakuOnly_ForcesRefresh()
+    {
+        var dir = CreatePartition(root, "函数", ("BV1o841117AL", "a", 17, 1, "[P17]1 a.mp4"));
+        var metadata = UpdateDownloaded.Scan(UpdateDownloaded.ResolveTargets(dir), new MyOption()).Single();
+
+        var child = UpdateDownloaded.BuildChild(new MyOption { DanmakuOnly = true }, metadata, dir);
+
+        Assert.True(child.DownloadDanmaku);
+        Assert.True(child.RefreshExistingDanmaku, "--danmaku-only 下分区目录已有的弹幕文件也要重新下载而不是跳过");
+        Assert.True(child.SkipOutputDirectorySplit);
     }
 }
