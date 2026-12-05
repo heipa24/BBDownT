@@ -143,13 +143,17 @@ Options:
                                                                <apiType>: API类型(TV/APP/INTL/WEB)
   
                                                                默认为: <videoTitle>
-                                                               当启用 -S(按系列下载)时默认为: <seriesTitle>/<videoTitle>
+                                                               当启用 -S(按系列下载)且未显式给 -F/-M 时, PGC 系列默认为: <seriesTitle>/<videoTitle>
+                                                               显式给 -F 或 -M 中任意一个时, 视为自定义目录结构, 不再自动插入 <seriesTitle>/; 要程序定位系列目录请在模板里写 <seriesTitle>。
+                                                               UGC 合集(普通投稿)使用固定命名, 忽略 -F/-M。
   -M, --multi-file-pattern <multi-file-pattern>                使用内置变量自定义多P存储文件名:
   
                                                                默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
-                                                               当启用 -S(按系列下载)时默认为: <seriesTitle>/<videoTitle>/[P<pageNumber>]<pageTitle>
+                                                               当启用 -S(按系列下载)且未显式给 -F/-M 时, PGC 系列默认为: <seriesTitle>/<videoTitle>/[P<pageNumber>]<pageTitle>
+                                                               显式给 -F 或 -M 中任意一个时, 视为自定义目录结构, 不再自动插入 <seriesTitle>/; 要程序定位系列目录请在模板里写 <seriesTitle>。
+                                                               UGC 合集(普通投稿)使用固定命名, 忽略 -F/-M。
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST); 未指定时按输入形态取默认: 一般投稿与 md 整季入口下全集(md 不含 PV), ep/ss 链接或带 ?p=N 的只下接口锁定的那一集
-  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S "正片=1-3" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用
+  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或普通投稿合集(含无分区合集)里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计, UGC 合集使用固定命名并忽略 -F/-M; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S "正片=1-3" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
   -ua, --user-agent <user-agent>                               指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent

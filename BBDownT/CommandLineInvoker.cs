@@ -26,7 +26,7 @@ internal static class CommandLineInvoker
     private static readonly Option<string> Aria2cArgs = new(["--aria2c-args"], "调用aria2c的附加参数(默认包含\"-x16 -s16 -j16 --min-split-size=1M\"等, 使用时注意字符串转义)");
     private static readonly Option<bool> MultiThread = new(["--multi-thread", "-mt"], "使用多线程下载(默认开启)");
     private static readonly Option<string> SelectPage = new(["--select-page", "-p"], "选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)");
-    private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 或普通投稿合集里的分区; 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S \"正片=1-3\" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用");
+    private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 或普通投稿合集(含无分区合集)里的分区; 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计, UGC 合集使用固定命名并忽略 -F/-M; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S \"正片=1-3\" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用");
     // 选轨参数只服务于图形参数助手(网页里选好的轨道要能交给子进程), 因而不进 --help。
     // 取值是 P号:序号, 同一种选择多条用分号分隔; 给了就不再进 -ia 的逐项提问。
     private static readonly Option<string> SelectVideo = new(["--select-video"], $"按分P指定视频流序号({TrackSelection.VideoFormat}), 多条用分号分隔; 图形参数助手使用")
@@ -133,8 +133,10 @@ internal static class CommandLineInvoker
         $"<videoDate>: 视频发布时间(分p视频发布时间与<publishDate>相同)\r\n" + 
         $"<apiType>: API类型(TV/APP/INTL/WEB)\r\n\r\n" + 
         $"默认为: {Program.SinglePageDefaultSavePath}\r\n" +
-        $"当启用 -S(按系列下载)时默认为: <seriesTitle>/{Program.SinglePageDefaultSavePath}\r\n");
-    private static readonly Option<string> MultiFilePattern = new(["--multi-file-pattern", "-M"], $"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n当启用 -S(按系列下载)时默认为: <seriesTitle>/{Program.MultiPageDefaultSavePath}");
+        $"当启用 -S(按系列下载)且未显式给 -F/-M 时, PGC 系列默认为: <seriesTitle>/{Program.SinglePageDefaultSavePath}\r\n" +
+        "显式给 -F 或 -M 中任意一个时, 视为自定义目录结构, 不再自动插入 <seriesTitle>/; 要程序定位系列目录请在模板里写 <seriesTitle>。\r\n" +
+        "UGC 合集(普通投稿)使用固定命名, 忽略 -F/-M。\r\n");
+    private static readonly Option<string> MultiFilePattern = new(["--multi-file-pattern", "-M"], $"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n当启用 -S(按系列下载)且未显式给 -F/-M 时, PGC 系列默认为: <seriesTitle>/{Program.MultiPageDefaultSavePath}\r\n显式给 -F 或 -M 中任意一个时, 视为自定义目录结构, 不再自动插入 <seriesTitle>/; 要程序定位系列目录请在模板里写 <seriesTitle>。\r\nUGC 合集(普通投稿)使用固定命名, 忽略 -F/-M。");
     private static readonly Option<string> Host = new(["--host"], "指定BiliPlus host(使用BiliPlus需要access_token, 不需要cookie, 解析服务器能够获取你账号的大部分权限!)");
     private static readonly Option<string> EpHost = new(["--ep-host"], "指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)");
     private static readonly Option<string> TvHost = new(["--tv-host"], "自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)");
