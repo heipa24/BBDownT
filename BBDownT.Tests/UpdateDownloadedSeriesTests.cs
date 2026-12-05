@@ -65,7 +65,41 @@ public class UpdateDownloadedSeriesTests : IDisposable
         return seriesDir;
     }
 
-    private static void WriteSeasonMetadata(string dir, string url, long seasonId) =>
+    private static void WriteSeasonMetadata(string dir, string url, long seasonId, int pages = 1)
+    {
+        var pageJson = string.Join(",", Enumerable.Range(1, pages).Select(i => $$"""{"page":{{i}}}"""));
         File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
-            $$"""{"version":2,"url":"{{url}}","seasonId":{{seasonId}},"showSeasonType":4,"pages":[{"page":1}]}""");
+            $$"""{"version":2,"url":"{{url}}","seasonId":{{seasonId}},"showSeasonType":4,"pages":[{{pageJson}}]}""");
+    }
+
+    [Fact]
+    public void PinOutputToMetadataDir_PinsNestedSeasonToItsOwnDirectory()
+    {
+        var seriesDir = CreateSeries("罗小黑战记", seasonDirs: ["动画"]);
+        var seasonDir = Path.Combine(seriesDir, "动画");
+        var metadata = BbdowntMetadataReader.TryRead(seasonDir)!;
+
+        var child = UpdateDownloaded.PinOutputToMetadataDir(
+            UpdateDownloaded.BuildChild(new MyOption(), metadata, _root), metadata);
+
+        Assert.Equal(seriesDir, child.WorkDir);
+        Assert.Equal(Path.Combine(seasonDir, "<videoTitle>"), child.FilePattern);
+        Assert.Equal(Path.Combine(seasonDir, "[P<pageNumber>]<pageTitle>"), child.MultiFilePattern);
+    }
+
+    [Fact]
+    public async Task RunAsync_NestedSeason_KeepsOutputInsideThatSeason()
+    {
+        var seriesDir = CreateSeries("罗小黑战记", seasonDirs: ["动画"]);
+        var seasonDir = Path.Combine(seriesDir, "动画");
+        WriteSeasonMetadata(seasonDir, "https://www.bilibili.com/bangumi/play/ss1733", 1733, pages: 2);
+        var runs = new List<MyOption>();
+
+        await UpdateDownloaded.RunAsync(new MyOption(), _root,
+            option => { runs.Add(option); return Task.CompletedTask; });
+
+        var child = Assert.Single(runs);
+        Assert.Equal(seriesDir, child.WorkDir);
+        Assert.Equal(Path.Combine(seasonDir, "[P<pageNumber>]<pageTitle>"), child.MultiFilePattern);
+    }
 }

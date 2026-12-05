@@ -356,6 +356,23 @@ internal static class UpdateDownloaded
     }
 
     /// <summary>
+    /// 追更必须写回记录所在的目录本身。默认模板会在 WorkDir 下再拼一层 &lt;videoTitle&gt;:
+    /// 季目录嵌在系列里(番剧/季)或目录名与标题不一致(同名电影顺延出的 "xxx1"、手工改过名的目录)时,
+    /// 都会在别处拼出一个新目录, 把整季重新下一遍。这里把成品根直接钉在 metadata 目录。
+    /// 分区清单的产物本来就在自己的目录里(WorkDir/FilePattern 已由 BuildChild 指定), 不动。
+    /// </summary>
+    internal static MyOption PinOutputToMetadataDir(MyOption child, BbdowntMetadata metadata)
+    {
+        if (string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+            return child;
+        var dir = Path.GetFullPath(metadata.Dir);
+        child.WorkDir = Path.GetDirectoryName(dir) ?? child.WorkDir;
+        child.FilePattern = Path.Combine(dir, "<videoTitle>");
+        child.MultiFilePattern = Path.Combine(dir, "[P<pageNumber>]<pageTitle>");
+        return child;
+    }
+
+    /// <summary>
     /// 追更扫描根的回落顺序：位置参数 -> --work-dir -> 当前目录。
     /// 必须在任何一次 chdir 之前定住，见 <see cref="RunAsync"/>。
     /// </summary>
@@ -490,7 +507,7 @@ internal static class UpdateDownloaded
                 Log($"追更 {newSeasons.Count + index + 1}/{total}: {metadata.Dir} <- {metadata.Url} (弹幕: {danmaku}, 范围: {scope})");
                 try
                 {
-                    await run(BuildChild(parent, metadata, targets.ExecDir));
+                    await run(PinOutputToMetadataDir(BuildChild(parent, metadata, targets.ExecDir), metadata));
                 }
                 catch (OperationCanceledException)
                 {
