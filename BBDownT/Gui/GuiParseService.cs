@@ -119,41 +119,65 @@ internal static class GuiParseService
         if (cachedEpisodes is not null) return cachedEpisodes;
 
         // 子进程下载该季时用的就是 ss 链接; 这里走同一条解析链, 序号才对得上。
-        var (_, info, _) = await Program.GetVideoInfoAsync(
-            cached.Option, $"ss{id}", $"https://www.bilibili.com/bangumi/play/ss{id}");
-        var episodes = info.PagesInfo.Select(page =>
+        var source = await LoadSourceAsync(session, $"season:{id}", $"ss{id}",
+            $"https://www.bilibili.com/bangumi/play/ss{id}", cached.Option);
+        var episodes = source.Info.PagesInfo.Select(page =>
             new GuiEpisodeInfo(page.index, page.title, 1, page.sectionTitle)).ToArray();
         session.RememberSeasonEpisodes(id, episodes);
         return episodes;
     }
 
-    internal static async Task<GuiTracksResult> TracksAsync(RootCommand rootCommand, GuiSession session, string url, int pageIndex)
+    internal static async Task<GuiTracksResult> TracksAsync(
+        RootCommand rootCommand, GuiSession session, string url, int pageIndex, string? kind = null, long id = 0)
     {
-        var cached = session.Find(url);
-        if (cached is null)
+        var root = session.Find(url);
+        if (root is null)
         {
             var parsed = await ParseAsync(rootCommand, url);
-            cached = parsed.Cache;
-            session.Remember(cached);
+            root = parsed.Cache;
+            session.Remember(root);
         }
-        var page = cached.Info.PagesInfo.FirstOrDefault(item => item.index == pageIndex)
-            ?? throw new InvalidOperationException($"这个地址没有第 {pageIndex} 个分P");
+
+        var source = root;
+        var sourcePage = pageIndex;
+        if (string.Equals(kind, "season", StringComparison.OrdinalIgnoreCase) && id > 0)
+        {
+            // PGC 季: 必须用 ss 的解析结果, 不能拿根地址的分P当这一季的分P。
+            source = await LoadSourceAsync(session, $"season:{id}", $"ss{id}",
+                $"https://www.bilibili.com/bangumi/play/ss{id}", root.Option);
+        }
+        else if (string.Equals(kind, "section", StringComparison.OrdinalIgnoreCase) && id > 0)
+        {
+            // UGC 分区的一集是一个独立投稿; 取它的 bvid 再解析, 轨道表按该视频的 P1 计。
+            var section = root.Info.UgcSections.FirstOrDefault(item => item.SectionId == id)
+                ?? throw new InvalidOperationException("这个合集里没有该分区");
+            var episode = section.Episodes.ElementAtOrDefault(pageIndex - 1)
+                ?? throw new InvalidOperationException($"这个分区没有第 {pageIndex} 个视频");
+            source = await LoadSourceAsync(session, $"section:{id}:{episode.Bvid}", episode.Bvid,
+                $"https://www.bilibili.com/video/{episode.Bvid}", root.Option);
+            sourcePage = 1;
+        }
+
+        var page = source.Info.PagesInfo.FirstOrDefault(item => item.index == sourcePage)
+            ?? throw new InvalidOperationException($"这个地址没有第 {sourcePage} 个分P");
 
         // 与 DownloadPageAsync 完全同一套取数与排序: 编码过滤用 -e 的第一个, 配音语言照传,
         // 否则网页显示的"第 N 条"到了下载侧会指向另一条轨道。
-        var encodingPriority = Program.ParseEncodingPriority(cached.Option, out var firstEncoding);
-        var dfnPriority = Program.ParseDfnPriority(cached.Option);
-        var requestedAudioLanguage = AudioLanguageSelection.Normalize(cached.Option.AudioLanguage);
+        var encodingPriority = Program.ParseEncodingPriority(source.Option, out var firstEncoding);
+        var dfnPriority = Program.ParseDfnPriority(source.Option);
+        var requestedAudioLanguage = AudioLanguageSelection.Normalize(source.Option.AudioLanguage);
+        // 用最高 qn 请求: APP 接口不会像 WEB 那样再补一次 max qn, 用 0 会只剩低清轨。
         var tracks = await BBDownT.Core.Parser.ExtractTracksAsync(
-            cached.AidOri, page.aid, page.cid, page.epid,
-            cached.Option.UseTvApi, cached.Option.UseIntlApi, cached.Option.UseAppApi,
-            encoding: firstEncoding ?? string.Empty, qn: "0", audioLanguage: requestedAudioLanguage);
-        Program.OrderTracksForSelection(cached.Option, tracks, dfnPriority, encodingPriority);
+            source.AidOri, page.aid, page.cid, page.epid,
+            source.Option.UseTvApi, source.Option.UseIntlApi, source.Option.UseAppApi,
+            encoding: firstEncoding ?? string.Empty, qn: Config.qualitys.Keys.First(),
+            audioLanguage: requestedAudioLanguage);
+        Program.OrderTracksForSelection(source.Option, tracks, dfnPriority, encodingPriority);
 
         var subtitles = new List<GuiSubtitleInfo>();
         try
         {
-            var available = await SubUtil.GetSubtitlesAsync(page.aid, page.cid, page.epid, page.index, cached.Option.UseIntlApi);
+            var available = await SubUtil.GetSubtitlesAsync(page.aid, page.cid, page.epid, page.index, source.Option.UseIntlApi);
             subtitles.AddRange(available.Select(item => new GuiSubtitleInfo(
                 item.id ?? item.path,
                 item.lan,
@@ -171,5 +195,17 @@ internal static class GuiParseService
             tracks.AudioTracks.Select((item, index) => new GuiTrackInfo(index,
                 $"[{item.dfn}] {item.codecs} {item.bandwith} kbps")).ToArray(),
             subtitles.ToArray());
+    }
+
+    private static async Task<GuiCachedParse> LoadSourceAsync(
+        GuiSession session, string key, string arg, string url, MyOption option)
+    {
+        var cached = session.FindSourceParse(key);
+        if (cached is not null) return cached;
+
+        var (aidOri, info, apiType) = await Program.GetVideoInfoAsync(option, arg, url);
+        var parsed = new GuiCachedParse(url, info, aidOri, apiType, option);
+        session.RememberSourceParse(key, parsed);
+        return parsed;
     }
 }

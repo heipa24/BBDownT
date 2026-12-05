@@ -31,6 +31,8 @@ internal sealed class GuiTracksRequest
 {
     public string? Url { get; set; }
     public int Page { get; set; }
+    public string? Kind { get; set; }
+    public long Id { get; set; }
 }
 
 internal sealed class GuiSeriesEpisodesRequest
@@ -248,7 +250,7 @@ internal sealed class BBDownTGuiServer
             if (string.IsNullOrWhiteSpace(request.Url)) return Results.Json(new { ok = false, error = "缺少视频地址" });
             try
             {
-                var tracks = await GuiParseService.TracksAsync(rootCommand, session, request.Url.Trim(), request.Page);
+                var tracks = await GuiParseService.TracksAsync(rootCommand, session, request.Url.Trim(), request.Page, request.Kind, request.Id);
                 return Results.Json(new { ok = true, data = tracks });
             }
             catch (Exception e)

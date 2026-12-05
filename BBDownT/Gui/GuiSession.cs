@@ -21,6 +21,7 @@ internal sealed class GuiSession
     private GuiLoginSession? login;
     private int submitted;
     private readonly Dictionary<long, IReadOnlyList<GuiEpisodeInfo>> seasonEpisodes = new();
+    private readonly Dictionary<string, GuiCachedParse> sourceParses = new(StringComparer.Ordinal);
 
     /// <summary>GUI 期间的日志; 参数阶段终端不输出, 页面轮询这里。</summary>
     internal GuiLog Log { get; } = new();
@@ -33,6 +34,16 @@ internal sealed class GuiSession
     internal IReadOnlyList<GuiEpisodeInfo>? FindSeasonEpisodes(long seasonId)
     {
         lock (sync) return seasonEpisodes.TryGetValue(seasonId, out var episodes) ? episodes : null;
+    }
+
+    internal void RememberSourceParse(string key, GuiCachedParse parsed)
+    {
+        lock (sync) sourceParses[key] = parsed;
+    }
+
+    internal GuiCachedParse? FindSourceParse(string key)
+    {
+        lock (sync) return sourceParses.TryGetValue(key, out var parsed) ? parsed : null;
     }
 
     /// <summary>同一个窗口只执行一个任务: 双击“开始”时第二个请求必须被挡掉, 不能各起一个子进程。</summary>

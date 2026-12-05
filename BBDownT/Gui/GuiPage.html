@@ -134,6 +134,8 @@
   .series-item { border-bottom: 1px dashed #eef0f3; padding: 4px 2px; }
   .series-item:last-child { border-bottom: 0; }
   .series-item .episodes { padding: 6px 0 8px 26px; max-height: 220px; overflow: auto; }
+  .series-item .episodes.tracks-open { max-height: none; overflow: visible; }
+  .series-item .episodes.tracks-open .episode-grid { grid-template-columns: 1fr; }
   .series-item .episode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2px 14px; }
   .series-item .episode-grid label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
   .series-item .episode { min-width: 0; padding: 2px 0; }
@@ -675,6 +677,7 @@ function renderTrackPanel(panel, page, data) {
 
 function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
   box.innerHTML = '';
+  box.classList.remove('tracks-open');
   if (!episodes.length) { box.textContent = '没有取到选集列表'; return; }
   const head = document.createElement('div');
   head.className = 'row';
@@ -693,6 +696,9 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
   grid.className = 'episode-grid';
   const labels = [];
   const episodeNodes = [];
+  // 轨道面板一展开就去掉选集明细的 220px 滚动上限, 否则十几条视频流会被裁在框里。
+  const syncExpanded = () => box.classList.toggle('tracks-open',
+    episodeNodes.some(item => !item.panel.classList.contains('hidden')));
   episodes.forEach(episode => {
     const card = document.createElement('div');
     card.className = 'episode';
@@ -714,6 +720,7 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
     trackButton.title = '按 P 号设置轨道；同一 P 号会套到本次选中的每一季/分区';
     const panel = document.createElement('div');
     panel.className = 'track-panel hidden';
+    const trackPage = kind === 'section' ? 1 : episode.index;
     let trackData = null;
     trackButton.addEventListener('click', async (event) => {
       event.preventDefault();
@@ -721,11 +728,13 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
       if (!checkbox.checked) return;
       const willOpen = panel.classList.contains('hidden');
       panel.classList.toggle('hidden');
+      syncExpanded();
       if (!willOpen) return;
       if (!trackData) {
         panel.innerHTML = '<div class="muted">正在取轨道…</div>';
         const result = await api('/api/tracks', {
           url: currentUrl(),
+          // section 的 page 是“分区内第几个投稿”; 服务端会再取该投稿的 P1。
           page: episode.index,
           kind,
           id
@@ -737,7 +746,7 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
         trackData = result.data;
       }
       // 每次打开都按当前 state.tracks 重画, 同一 P 号在其他季里改过也能看到。
-      renderTrackPanel(panel, episode.index, trackData);
+      renderTrackPanel(panel, trackPage, trackData);
     });
 
     row.append(label, trackButton);
@@ -751,6 +760,7 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
       item.trackButton.disabled = !item.checkbox.checked;
       if (!item.checkbox.checked) item.panel.classList.add('hidden');
     });
+    syncExpanded();
   };
   const sync = () => {
     const chosen = labels.filter(item => item.checked).map(item => Number(item.value));

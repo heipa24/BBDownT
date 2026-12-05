@@ -68,9 +68,9 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 
 `-S` 与 `-p` 在入口就是互斥的（`SeriesBatchDownload.ValidateOptions`）；GUI 额外把 `-S` 的值只写在 `select-series` 里，避免表单同时提交两者。页面检测到 `-S`（勾了任何季/分区，或手填了 `-S`）后**绝不写 `-p`**，同时禁用分P勾选框、`-p` 手填框与分P按钮，并自动折叠分P卡片；使用 `-p`（手填或动过分P勾选）时反过来折叠系列卡片。刚解析完、两侧都没动时两张卡片保持展开，不把默认的 `-p ALL` 误判成用户选择。取消所有 `-S` 后自动恢复。
 
-`-S` 下每P的“选轨”并进了系列/分区的“选集明细”：每集一行复选框 + “选轨”，展开才请求该集的播放接口；`updatePageLock` 只禁用分P卡片自己的勾选框和手填，不影响选集明细里的轨道控件。轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
+`-S` 下每P的“选轨”并进了系列/分区的“选集明细”：每集一行复选框 + “选轨”，展开才请求该集的播放接口；`updatePageLock` 只禁用分P卡片自己的勾选框和手填，不影响选集明细里的轨道控件。轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。**选轨请求会带上 `kind/id`**：PGC 季重新按 `ss{seasonId}` 解析，UGC 分区按该条目的 bvid 解析，避免拿根地址的分P或另一季的轨道来凑数；UGC 分区的一集本身是一个独立投稿，轨道按该投稿的 P1 计。**轨道面板展开时，选集明细会解除 220px 的滚动上限并切成单列**，否则十几条视频流会被裁在滚动框里，看起来像“只列出了一部分”。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
 
-每季/每个分区条目有“选集明细”：展开时请求 `/api/series/episodes`，PGC 季用 `ss{seasonId}` 走 `Program.GetVideoInfoAsync`，取到的 `PagesInfo` 就是子进程 `ss` 下载时的同一份分集映射；UGC 分区直接用 `vInfo.UgcSections[].Episodes`。逐集勾选会压缩回该条目的 spec 输入（全选清空、否则 `1-3,5`），再拼成 `季名=选集`。一集都不勾会删除该季条目，而不是留下空 spec 被误读成“整季”。
+每季/每个分区条目有“选集明细”：展开时请求 `/api/series/episodes`，PGC 季用 `ss{seasonId}` 走 `Program.GetVideoInfoAsync`，取到的 `PagesInfo` 就是子进程 `ss` 下载时的同一份分集映射；UGC 分区直接用 `vInfo.UgcSections[].Episodes`。逐集勾选会压缩回该条目的 spec 输入（全选清空、否则 `1-3,5`），再拼成 `季名=选集`。一集都不勾会删除该季条目，而不是留下空 spec 被误读成“整季”。逐集“选轨”复用同一份 `ss`/bvid 解析缓存，不会因为根地址是另一季而列出错的轨道。
 
 分P侧同理用 `pagesTouched` 区分“还没动过（空集合 = 全选）”和“动过之后空集合 = 一个都不选”。首次取消任意一个分P时先把全部页号落成显式集合，再删改。只要解析出分P，页面勾选就始终显式写进 `-p`：全选（包括刚解析完的默认状态）写 `ALL`，部分写 `1-3,5`，只选最后一P写 `LAST`；不再用“省略 `-p` 表示全选”的隐式约定。全不选会显示“没有勾选任何分P”并阻止提交，而不是悄悄退回下载全部。卡片标题旁显示“已选 n/N”，避免列表滚动时只看到前几P误判为只选了这些。
 
@@ -83,7 +83,7 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 - 绑定：`TrackSelection.ParseIndexMap` / `ParseSubtitleMap` 填进 `MyOption.SelectVideoByPage` 等字典；`ForBatchVideo` 会清空它们，避免套用到同系列的其它视频。
 - 下载侧：`DownloadPageAsync` 先看显式参数，命中就不再走 `-ia` 的逐项提问；越界回落第 0 条并告警。字幕先取显式集合再走原有语言过滤，未匹配到同样告警。
 - 页面：每个分P一块折叠面板，展开才请求 `/api/tracks`（`ExtractTracksAsync` + `SubUtil.GetSubtitlesAsync`），避免一开页就打一堆接口。
-- **下标对齐**：`/api/tracks` 走的是与 `DownloadPageAsync` 相同的取数与排序（`Program.OrderTracksForSelection`：先按 `--video-only/--audio-only` 裁剪，再按 `-q`/`-e` 排序；编码过滤用 `-e` 的第一个，配音语言照传）。因此页面里的“第 N 条”就是下载时的下标。改了 `-e`、`-q`、`--audio-language`、`-tv`/`-app`/`-intl`、`--video-ascending` 等会影响轨道集合或顺序的参数时，页面会清空已选轨道并强制重取，避免旧下标指错轨道。
+- **下标对齐**：`/api/tracks` 走的是与 `DownloadPageAsync` 相同的取数与排序（`Program.OrderTracksForSelection`：先按 `--video-only/--audio-only` 裁剪，再按 `-q`/`-e` 排序；编码过滤用 `-e` 的第一个，配音语言照传）。取流请求用最高 qn，APP 接口不会像 WEB 那样自动补一次 max qn，用 `qn=0` 会只剩低清轨。因此页面里的“第 N 条”就是下载时的下标。改了 `-e`、`-q`、`--audio-language`、`-tv`/`-app`/`-intl`、`--video-ascending` 等会影响轨道集合或顺序的参数时，页面会清空已选轨道并强制重取，避免旧下标指错轨道。
 
 ## HTTP 接口
 
