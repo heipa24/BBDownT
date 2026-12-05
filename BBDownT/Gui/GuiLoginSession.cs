@@ -66,6 +66,10 @@ internal sealed class GuiLoginSession : IDisposable
 
     internal static async Task<GuiLoginSession> StartWebAsync()
     {
+        // 登录请求走 GetAuthenticatedWebSourceAsync 的强制认证指纹; 不先加载 BBDownT.web.json 的话,
+        // 二维码生成/轮询会用进程内随机生成的临时指纹, 与之后下载请求加载的持久化指纹不一致,
+        // 且 412 重试的指纹轮换也不会回写。TV 登录走独立接口, 与旧版一致不做这一步。
+        AuthenticatedWebProfileStore.Configure(Program.APP_DIR);
         var payload = await HTTPUtil.GetAuthenticatedWebSourceAsync(WebLoginUrl);
         using var document = JsonDocument.Parse(payload);
         var data = document.RootElement.GetProperty("data");
