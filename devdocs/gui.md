@@ -68,7 +68,7 @@ Ctrl+C：`InterruptGate` 已把第一次 Ctrl+C 交给任务、第二次硬退�
 
 `-S` 与 `-p` 在入口就是互斥的（`SeriesBatchDownload.ValidateOptions`）；GUI 额外把 `-S` 的值只写在 `select-series` 里，避免表单同时提交两者。页面检测到 `-S`（勾了任何季/分区，或手填了 `-S`）后**绝不写 `-p`**，同时禁用分P勾选框、`-p` 手填框与分P按钮，并自动折叠分P卡片；使用 `-p`（手填或动过分P勾选）时反过来折叠系列卡片。刚解析完、两侧都没动时两张卡片保持展开，不把默认的 `-p ALL` 误判成用户选择。取消所有 `-S` 后自动恢复。
 
-`-S` 下每P的“选轨”仍可用：`updatePageLock` 只禁用分P自己的勾选框，不碰选轨面板里的 radio/checkbox；点系列卡片里的“打开系列选轨（按 P 号）”会把分P卡片切成只读轨道模式（隐藏勾选框、`-p` 手填、分P按钮，仅保留每P的“选轨”），轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
+`-S` 下每P的“选轨”并进了系列/分区的“选集明细”：每集一行复选框 + “选轨”，展开才请求该集的播放接口；`updatePageLock` 只禁用分P卡片自己的勾选框和手填，不影响选集明细里的轨道控件。轨道按各子任务自己的 P 号带进去，与 CLI 的 `--select-video/--select-audio/--select-subtitle` 语义一致。`ud` 的 `-ns` 按记录里的系列清单发现新季，页面不展示 `-S`，追更分P范围仍由 `-p` 控制。
 
 每季/每个分区条目有“选集明细”：展开时请求 `/api/series/episodes`，PGC 季用 `ss{seasonId}` 走 `Program.GetVideoInfoAsync`，取到的 `PagesInfo` 就是子进程 `ss` 下载时的同一份分集映射；UGC 分区直接用 `vInfo.UgcSections[].Episodes`。逐集勾选会压缩回该条目的 spec 输入（全选清空、否则 `1-3,5`），再拼成 `季名=选集`。一集都不勾会删除该季条目，而不是留下空 spec 被误读成“整季”。
 
