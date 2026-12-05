@@ -43,6 +43,27 @@ public class SeriesNewSeasonsTests
         Assert.Empty(SeriesNewSeasons.Discover(Series(Recorded(1), Recorded(2)), menu));
     }
 
+    /// <summary>-S 建清单时会把整份菜单写进来, 没选中的季是 skipped 且没有目录: 这类也要补下。</summary>
+    [Fact]
+    public void Discover_ReturnsRecordedSkippedSeasonWithoutDirectory()
+    {
+        var menu = new[] { Season(1), Season(2) };
+        var metadata = Series(Recorded(1), new BbdowntSeason(2, "季", null, null, "skipped"));
+
+        var added = SeriesNewSeasons.Discover(metadata, menu);
+
+        Assert.Equal(2, Assert.Single(added).SeasonId);
+    }
+
+    [Fact]
+    public void Discover_IgnoresSkippedSeasonThatAlreadyHasDirectory()
+    {
+        var menu = new[] { Season(2) };
+        var metadata = Series(new BbdowntSeason(2, "季", "标题", "目录", "skipped"));
+
+        Assert.Empty(SeriesNewSeasons.Discover(metadata, menu));
+    }
+
     /// <summary>旧版 -S 写的 json 没有 seasons[]: 整份菜单都会被当成"新季", 必须拒绝。</summary>
     [Fact]
     public void Discover_MetadataWithoutSeasons_ReturnsEmpty()

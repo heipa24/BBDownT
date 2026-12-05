@@ -11,7 +11,9 @@ namespace BBDownT;
 
 /// <summary>
 /// ud --new-seasons: 系列目录的 bbdownt.json 记着 sourceUrl(当初 -S 的链接) 与 seasons[](接口当时给出的全部季)。
-/// 重读一次菜单, 菜单里有而清单里没有的季就是"新季": 按 -S 的方式逐季下载并登记。
+/// 重读一次菜单, 菜单里有而清单里没下过的季就是"待补季": 按 -S 的方式逐季下载并登记。
+/// "没下过"包含两种: 清单里完全没有这个 seasonId, 以及清单里记着 state=skipped 且没有 dir
+/// ( -S 建清单时会把整份菜单写进来, 没选中的季就是这种形态 )。
 ///
 /// 只处理 kind="series" 的 PGC 系列目录。UGC 合集的"季"是分区, 追更走视频级发现(UgcAdditions),
 /// 不在这里重复处理。
@@ -22,18 +24,28 @@ internal static class SeriesNewSeasons
     internal sealed record Job(string SeriesDir, string SeriesTitle, SeriesTarget Target);
 
     /// <summary>
-    /// 纯逻辑: 菜单里未记载的季。json 里 seasons[] 为空时一律不发现 —— 那是旧版清单,
+    /// 纯逻辑: 菜单里还没下载过的季。json 里 seasons[] 为空时一律不发现 —— 那是旧版清单,
     /// 无从区分"新季"与"全都没下过", 照菜单全下一遍就是整系列重下。
     /// </summary>
     internal static IReadOnlyList<PgcSeasonRef> Discover(BbdowntMetadata series, IReadOnlyList<PgcSeasonRef> menu)
     {
         if (series.Seasons is not { Count: > 0 }) return [];
-        var recorded = series.Seasons.Select(season => season.SeasonId).ToHashSet();
+        var recorded = series.Seasons
+            .GroupBy(season => season.SeasonId)
+            .ToDictionary(group => group.Key, group => group.First());
         var seen = new HashSet<long>();
         return menu
-            .Where(season => season.SeasonId > 0 && !recorded.Contains(season.SeasonId) && seen.Add(season.SeasonId))
+            .Where(season => season.SeasonId > 0 && seen.Add(season.SeasonId))
+            .Where(season => !recorded.TryGetValue(season.SeasonId, out var entry) || IsNeverDownloaded(entry))
             .ToList();
     }
+
+    /// <summary>
+    /// 清单里登记过但从来没下过。目录非空说明已经落过盘(哪怕状态还停在 skipped), 不能再当新季重下。
+    /// </summary>
+    private static bool IsNeverDownloaded(BbdowntSeason season) =>
+        string.IsNullOrWhiteSpace(season.Dir)
+        && string.Equals(season.State, SeriesMetadata.StateSkipped, StringComparison.Ordinal);
 
     /// <summary>
     /// 从清单里的 sourceUrl 重读系列菜单。sourceUrl 可能是 ep / ss / md 链接, 统一交给 GetAvIdAsync
@@ -112,11 +124,11 @@ internal static class SeriesNewSeasons
             var added = Discover(series, menu.Seasons);
             if (added.Count == 0)
             {
-                Log($"系列 {name} 没有新季");
+                Log($"系列 {name} 没有待补的季");
                 continue;
             }
 
-            Log($"系列 {name} 发现 {added.Count} 个新季: "
+            Log($"系列 {name} 发现 {added.Count} 个待补季: "
                 + string.Join(" / ", added.Select(season => $"{season.MenuTitle}(season {season.SeasonId})")));
 
             foreach (var season in added)

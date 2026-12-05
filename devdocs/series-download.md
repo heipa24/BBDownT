@@ -104,7 +104,7 @@
 
 ### 追更已有系列的新季（`ud -ns/--new-seasons`）
 
-系列 json 记着 `sourceUrl`（当初 `-S` 的链接）与 `seasons[]`（接口当时给出的全部季，含 `seasonId`/`menuTitle`/`title`/`dir`/`state`）。新季是一整季几十集，不适合像 UGC 单视频那样默认自动补，因此做成显式开关（短名 `-ns`）：
+系列 json 记着 `sourceUrl`（当初 `-S` 的链接）与 `seasons[]`（接口当时给出的全部季，含 `seasonId`/`menuTitle`/`title`/`dir`/`state`）。`-S` 建清单时会把整份菜单写进去，没选中的季记成 `state:"skipped"` 且没有 `dir`——所以"待补季"既包括菜单里新冒出来、清单里完全没有的季，也包括这些登记过但一次都没下过的季。一整季几十集，不适合像 UGC 单视频那样默认自动补，因此做成显式开关（短名 `-ns`）：
 
 ```
 BBDownT ud "明日方舟" -ns
@@ -115,7 +115,7 @@ BBDownT ud . --new-seasons
 
 1. `FindSeriesDirs` 决定本次看哪些系列：传系列目录就只有它自己，传仓库根取其直接子目录里的系列，传某一季的目录返回空（不替用户扩大范围）。返回绝对路径——下载会把 `CurrentDirectory` 切到季目录，相对路径之后找不回系列 json。
 2. `FetchMenuAsync` 把 `sourceUrl` 交给 `GetAvIdAsync` 归一成 `ep:xxx`，再走 `BangumiInfoFetcher`。这条路径与 `-S` 用的是同一个解析器，`seasons[]` 的定义不会漂。
-3. `Discover` 纯逻辑按 `seasonId` 比对：菜单里有、`seasons[]` 里没有的即新季，保持菜单顺序、去重、跳过 `seasonId <= 0`。
+3. `Discover` 纯逻辑按 `seasonId` 比对：菜单里有而 `seasons[]` 里没有的，或登记为 `skipped` 且 `dir` 为空的（`-S` 建清单时没选中的季），都算待补季，保持菜单顺序、去重、跳过 `seasonId <= 0`；有 `dir` 的季哪怕状态还停在 `skipped` 也不碰，避免整季重下。
 4. 新季目录名取 `SeriesOutputPlan.Clean(detail.Title)`（完整 title，与 `-S` 一致）；`FetchDetailAsync` 失败时退回菜单短名，不让一季因为查不到标题就下到系列根目录。
 
 下载与登记复用 `-S` 的实现：`SeriesBatchDownload.BuildChild(parent, target, seriesDir, seriesTitle)` 以系列目录为 `WorkDir`，未写 `-M` 时默认模板第一层 `<videoTitle>` 正好是季标题，成品落到 `系列目录/<季标题>/`；下载成功后 `SeriesMetadata.UpdateSeason` 写 `state:"done"`、`dir`（先用 `FindSeasonDirectory` 反查真实目录名，同名分流的 `原名1` 也能记对）、`title`，失败则记 `state:"failed"` 并计入汇总。

@@ -59,7 +59,7 @@ internal static class CommandLineInvoker
     private static readonly Option<int> ConcurrentMux = new(["--concurrent-mux", "-cm"], "【仅 ud】同时运行的 ffmpeg 数量, 默认4, 取值1-16: --apply-metadata 写回与 --export-metadata-local 抽封面/字幕时都按它并发; 机械盘或NAS上并发越高越可能变慢, 建议1-2");
     private static readonly Option<string> ScratchDir = new(["--scratch-dir", "-sd"], "【仅 ud】ud 的元数据写回(--apply-metadata 与 --metadata-only)时把整集暂存文件放这里而不是视频旁边; 仅当它与目标文件不同卷时生效, 目录不可用时自动退回原地暂存并说明原因; 支持 %TEMP% 等环境变量, 目录不存在会创建; 每个并发 worker 各占约一整集的空间; 媒体库在机械盘而系统盘是固态时收益最大(实测单集 1.36GB 由 252 秒降到 37 秒)");
     private static readonly Option<bool> JsonOnly = new(["--json-only"], "【仅 ud】仅更新 bbdownt.json 元数据(来源/分P/媒体信息)，不下载任何媒体、不调播放接口；可为旧目录补全新字段(无需大会员); 只与 update-downloaded 配合使用");
-    private static readonly Option<bool> NewSeasons = new(["--new-seasons", "-ns"], "【仅 ud】重新读系列菜单, 把系列目录里还没有的季按 -S 的方式下载并登记进系列清单; 只对 kind=\"series\" 的 PGC 系列目录生效, 与 --json-only/--danmaku-only/--metadata-only 等仅刷新产物的选项互斥");
+    private static readonly Option<bool> NewSeasons = new(["--new-seasons", "-ns"], "【仅 ud】重新读系列菜单, 把系列目录里还没下载过的季(清单里没有, 或登记为 skipped 且没有目录)按 -S 的方式下载并登记进系列清单; 只对 kind=\"series\" 的 PGC 系列目录生效, 与 --json-only/--danmaku-only/--metadata-only 等仅刷新产物的选项互斥");
     private static readonly Option<bool> ForceHttp = new(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS(默认开启)");
     private static readonly Option<bool> DownloadDanmaku = new(["--download-danmaku", "-dd"], "下载弹幕");
     private static readonly Option<string> DownloadDanmakuFormats = new(["--download-danmaku-formats", "-ddf"], $"指定需下载的弹幕格式, 用逗号分隔, 可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, 默认: \"{string.Join(',', BBDownTDanmakuFormatInfo.AllFormatNames)}\"");
@@ -477,7 +477,7 @@ internal static class CommandLineInvoker
             "按各目录 bbdownt.json 记载的来源链接追更已下载番剧; 已下完的集会跳过下载, 只补新集并刷新弹幕/元数据; --json-only 可只迁移 bbdownt.json 不下载; "
             + "--export-metadata 与 --apply-metadata 把元数据先写到视频外部再并发写回, 比 --metadata-only 逐文件整读整写快得多; "
             + "--export-metadata-local 同样导出 sidecar 但一个字都不从接口取, 它按目录树扫视频文件, 因此不要求目录里有 bbdownt.json; "
-            + "-ns/--new-seasons 重读系列菜单, 把系列清单里还没有的季按 -S 的方式下载并登记")
+            + "-ns/--new-seasons 重读系列菜单, 把系列清单里还没下载过的季按 -S 的方式下载并登记")
         {
             UpdateDownloadedDir
         };
