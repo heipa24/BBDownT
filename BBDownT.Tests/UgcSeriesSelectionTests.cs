@@ -171,8 +171,10 @@ public class UgcSeriesSelectionTests
         var (all, picks) = SeriesSelectionParser.Parse("高中数学大合集=2");
 
         var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(info, all, picks));
+        Assert.Contains("没有叫", error.Message);
         Assert.Contains("正片", error.Message);
-        Assert.Contains("1-3", error.Message);
+        Assert.Contains("-S ALL", error.Message);
+        Assert.DoesNotContain("既不是", error.Message);
     }
 
     [Fact]

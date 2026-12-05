@@ -119,9 +119,8 @@ internal static class UgcSeriesSelection
                 }
                 else
                 {
-                    throw new ArgumentException(
-                        $"该合集没有分区, “{pick.Name}” 既不是“正片”也不是序号。"
-                        + "可用 -S ALL、-S \"正片=1-3\", 或直接 -S 1-3");
+                    // 合集标题不是分区名: 与多分区合集里写错分区名一样, 走统一的"找不到分区"报错。
+                    throw Unknown(pick.Name, [new UgcSectionRef(section.SectionId, "正片", section.Episodes)]);
                 }
             }
         }
