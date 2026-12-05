@@ -356,6 +356,8 @@ internal static class SeriesBatchDownload
         var first = targets[0];
         var template = ChooseTemplate(parent, first);
         if (string.IsNullOrEmpty(template)) return null;
+        // 未开播/无正片的季 PagesInfo 为空, 没有样例分P可定位; 交给 EnsureSeriesDirectory 的目录名回退
+        if (info.PagesInfo.Count == 0) return null;
 
         var format = SeriesOutputPlan.ApplyTemplateVariables(template, seriesTitle, first.Detail.Title);
         var sample = SeriesOutputPlan.SampleSavePath(format, first.Detail.Title, info.PagesInfo[0],
@@ -413,6 +415,8 @@ internal static class SeriesBatchDownload
     {
         var template = ChooseTemplate(parent, target);
         if (string.IsNullOrEmpty(template)) return null;
+        // 同 LocateSeriesDir: 空分P(未开播/无正片)没有样例, 只按 seasonId 反查, 反查不到就记 null
+        if (info.PagesInfo.Count == 0) return null;
         var format = SeriesOutputPlan.ApplyTemplateVariables(template, seriesTitle, target.Detail.Title);
         var sample = SeriesOutputPlan.SampleSavePath(format, target.Detail.Title, info.PagesInfo[0],
             info.PagesInfo.Count, "WEB", info.PubTime);
