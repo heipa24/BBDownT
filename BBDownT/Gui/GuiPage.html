@@ -183,7 +183,7 @@
         <span id="pages-buttons" class="row">
           <button class="ghost" data-pages="all">全选</button>
           <button class="ghost" data-pages="last">仅最后一P</button>
-          <button class="ghost" data-pages="none">重置（全部）</button>
+          <button class="ghost" data-pages="none">重置（默认）</button>
         </span>
       </summary>
       <div class="card-body">
@@ -193,6 +193,7 @@
           <input id="page-manual" type="text" placeholder="8 / 1,2 / 3-5 / ALL / LAST">
         </div>
         <div class="desc">解析后每个分P可点“选轨”挑视频/音频/字幕，等价于 -ia 的逐项提问；不点就按程序默认。</div>
+        <div id="page-default" class="desc hidden"></div>
         <div id="page-note" class="desc"></div>
       </div>
     </details>
@@ -322,8 +323,10 @@ const state = {
   schema: [],
   parsed: null,
   pages: new Set(),
-  // false = 还没动过分P, 空集合代表"全选"; true 之后空集合代表"一个都没选"。
+  // 集合始终就是"要下的页"; false = 还是地址自带的默认选集, true = 用户改过。
   pagesTouched: false,
+  // 地址本身隐含的默认选集(ep 只下该集、md 不含 PV、其余全集)的提示文案。
+  defaultNote: '',
   // key(season:id / section:id) -> { name, kind, id, spec }；-S 的每一季/分区一条。
   series: new Map(),
   episodeCache: new Map(), // seriesKey -> [{index,title,pageCount}]
@@ -417,6 +420,8 @@ function renderOptions(container, mode) {
 function renderOption(option, mode) {
   const wrapper = document.createElement('label');
   wrapper.className = 'field';
+  // 少数选项在 ud 下的 binder 默认值与根命令不同(delay-per-video: 10 vs 3), 页面按当前命令显示。
+  const fallback = mode === 'ud' && option.udDefault ? option.udDefault : option.default;
   const title = document.createElement('span');
   const aliases = option.aliases.filter(a => a.startsWith('-') && a !== '--' + option.name);
   title.innerHTML = `<code>--${escapeHtml(option.name)}</code>`
@@ -429,12 +434,12 @@ function renderOption(option, mode) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.dataset.name = option.name;
-    input.dataset.default = option.default === 'true' ? 'true' : 'false';
-    input.checked = option.default === 'true';
+    input.dataset.default = fallback === 'true' ? 'true' : 'false';
+    input.checked = fallback === 'true';
     input.id = `${mode}-${option.name}`;
     const label = document.createElement('span');
     label.className = 'muted';
-    label.textContent = option.default === 'true' ? '默认开启；取消勾选会显式传 =false' : '默认关闭';
+    label.textContent = fallback === 'true' ? '默认开启；取消勾选会显式传 =false' : '默认关闭';
     row.appendChild(input);
     row.appendChild(label);
     wrapper.appendChild(row);
@@ -444,8 +449,8 @@ function renderOption(option, mode) {
       : option.kind === 'int' ? 'number' : 'text';
     if (option.kind === 'int') input.min = '0';
     input.dataset.name = option.name;
-    input.dataset.default = option.default;
-    input.placeholder = option.default ? `默认: ${option.default}` : '';
+    input.dataset.default = fallback;
+    input.placeholder = fallback ? `默认: ${fallback}` : '';
     input.autocomplete = 'off';
     wrapper.appendChild(input);
   }
@@ -475,22 +480,18 @@ function compressPages(pages) {
 function pageSpec() {
   if (!state.parsed || state.parsed.pages.length === 0) return '';
   const all = state.parsed.pages.map(page => page.index);
-  // 解析出分P后, 页面上的勾选状态就是唯一依据: 全选写 ALL, 部分写范围,
-  // 不再用“省略 -p 表示全选”的隐式约定, 否则勾选和命令对不上。
-  if (!state.pagesTouched) return 'ALL';
+  // 勾选集合是唯一依据: 全选写 ALL, 部分写范围。不再用“省略 -p 表示默认”的隐式约定,
+  // 因为 -p 的默认值随输入形态变化(ep 只下一集、md 不含 PV、其余全集)。
   if (state.pages.size === 0) return '';
   if (state.pages.size === all.length) return 'ALL';
-  if (state.pages.size === 1) {
-    const only = [...state.pages][0];
-    if (only === all[all.length - 1]) return 'LAST';
-  }
   return compressPages(state.pages);
 }
 
 function seriesSpec() {
   const parts = [];
   for (const item of state.series.values()) {
-    parts.push(item.spec ? `${item.name}=${item.spec}` : item.name);
+    // 不写选集时命令行按 ALL 处理, 但那是随命令变化的默认; 这里直接写死 =ALL。
+    parts.push(`${item.name}=${item.spec || 'ALL'}`);
   }
   return parts.join(',');
 }
@@ -523,10 +524,16 @@ function parseSpec(spec, count) {
 function updatePagesCount() {
   const label = $('#pages-count');
   if (!label) return;
-  if (!state.parsed?.pages.length) { label.textContent = ''; return; }
+  const note = $('#page-default');
+  if (!state.parsed?.pages.length) { label.textContent = ''; if (note) note.classList.add('hidden'); return; }
   const total = state.parsed.pages.length;
-  const selected = state.pagesTouched ? state.pages.size : total;
+  const selected = state.pages.size;
   const locked = !!($('#series-manual')?.value.trim()) || state.series.size > 0;
+  if (note) {
+    note.textContent = state.defaultNote || '';
+    // 只在"仍是地址默认"时显示; 用户改过选集后这条说明就过期了。
+    note.classList.toggle('hidden', locked || !state.defaultNote || state.pagesTouched);
+  }
   if (locked) {
     label.textContent = `已选 ${selected}/${total}（-S 不参与）`;
     return;
@@ -534,7 +541,7 @@ function updatePagesCount() {
   const manual = $('#page-manual')?.value.trim() || '';
   label.textContent = manual
     ? `手填 -p（覆盖分P勾选）`
-    : `已选 ${selected}/${total}`;
+    : state.pagesTouched ? `已选 ${selected}/${total}` : `已选 ${selected}/${total}（按地址默认）`;
 }
 
 function updateSeriesCount() {
@@ -564,14 +571,10 @@ function renderPages() {
     row.className = 'page';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
-    checkbox.checked = !state.pagesTouched || state.pages.has(page.index);
+    checkbox.checked = state.pages.has(page.index);
     checkbox.addEventListener('change', () => {
-      if (!state.pagesTouched) {
-        // 首次动分P前是"全选（未表态）"状态，落成显式集合；
-        // 之后再取消到空集合就是真的“一个都没选”。
-        state.pagesTouched = true;
-        state.parsed.pages.forEach(item => state.pages.add(item.index));
-      }
+      // 默认勾选已经按地址算好, 第一次改动只需要标记“用户动过”, 不再先把全部页塞进集合。
+      state.pagesTouched = true;
       if (checkbox.checked) state.pages.add(page.index);
       else state.pages.delete(page.index);
       updatePagesCount();
@@ -594,7 +597,7 @@ function renderPages() {
       if (panel.classList.contains('hidden')) return;
       if (!panel.dataset.loaded) {
         panel.innerHTML = '<div class="muted">正在取轨道…</div>';
-        const result = await api('/api/tracks', { url: currentUrl(), page: page.index });
+        const result = await api('/api/tracks', { url: currentUrl(), page: page.index, options: parseOptions() });
         if (!result.ok) {
           panel.innerHTML = `<div class="error">取轨道失败：${escapeHtml(result.error)}</div>`;
           return;
@@ -737,7 +740,8 @@ function renderEpisodes(key, box, episodes, specInput, seriesBox, kind, id) {
           // section 的 page 是“分区内第几个投稿”; 服务端会再取该投稿的 P1。
           page: episode.index,
           kind,
-          id
+          id,
+          options: parseOptions()
         });
         if (!result.ok) {
           panel.innerHTML = `<div class="error">取轨道失败：${escapeHtml(result.error)}</div>`;
@@ -871,7 +875,7 @@ function renderSeries() {
       if (!cached) {
         episodes.textContent = '正在取选集…';
         details.disabled = true;
-        const result = await api('/api/series/episodes', { url: currentUrl(), kind, id });
+        const result = await api('/api/series/episodes', { url: currentUrl(), kind, id, options: parseOptions() });
         details.disabled = false;
         if (!result.ok) { episodes.innerHTML = `<span class="error">${escapeHtml(result.error)}</span>`; return; }
         cached = result.data || [];
@@ -953,6 +957,15 @@ function collectOptions(mode) {
   return options;
 }
 
+function parseOptions() {
+  // 解析/取轨只带"接口、画质、排序、凭据"这类参数; 选集由地址本身的默认决定,
+  // 不能把页面上已经算好的 -p/-S 再送回去, 否则会把自己的默认当成地址默认。
+  const options = collectOptions('download');
+  delete options['select-page'];
+  delete options['select-series'];
+  return options;
+}
+
 function downloadRequest() {
   const options = collectOptions('download');
   const request = {
@@ -961,9 +974,9 @@ function downloadRequest() {
     options
   };
   // 空集合在命令行里没有“一个都不要”的写法, 不能默默退回下载全部。
-  if (state.parsed?.pages.length && state.pagesTouched && state.pages.size === 0
+  if (state.parsed?.pages.length && state.pages.size === 0
       && !options['select-page'] && !options['select-series']) {
-    request.blocked = '没有勾选任何分P：请至少勾一个，或点“重置（全部）”恢复默认。';
+    request.blocked = '没有勾选任何分P：请至少勾一个，或点“重置（默认）”恢复。';
   }
   const tracks = state.tracks;
   if (Object.keys(tracks.video).length || Object.keys(tracks.audio).length || Object.keys(tracks.subtitles).length) {
@@ -1163,7 +1176,8 @@ function switchTab(name) {
 
 async function loadStatus() {
   const status = await api('/api/status');
-  $('#status-line').innerHTML = `v${escapeHtml(status.version)} · ${status.hasWebCookie ? 'WEB 已登录' : 'WEB 未登录'} · ${status.hasTvToken ? 'TV 已登录' : 'TV 未登录'} · ${escapeHtml(status.workDir)}`;
+  const configNote = status.configExists ? ' · 有 BBDownT.config' : ' · 无 BBDownT.config';
+  $('#status-line').innerHTML = `v${escapeHtml(status.version)} · ${status.hasWebCookie ? 'WEB 已登录' : 'WEB 未登录'} · ${status.hasTvToken ? 'TV 已登录' : 'TV 未登录'}${configNote} · ${escapeHtml(status.workDir)}`;
   const tools = status.tools || {};
   state.tools = tools;
   const mark = ok => ok ? '<span class="good">✓</span>' : '<span class="bad">✗</span>';
@@ -1205,6 +1219,7 @@ async function init() {
     state.parsed = null;
     state.pages.clear();
     state.pagesTouched = false;
+    state.defaultNote = '';
     state.series.clear();
     state.episodeCache.clear();
     state.tracks = { video: {}, audio: {}, subtitles: {} };
@@ -1223,20 +1238,29 @@ async function init() {
   $('#parse-btn').addEventListener('click', async () => {
     if (!currentUrl()) { toast('先填视频地址'); return; }
     $('#parse-info').textContent = '正在解析…（日志见「追更 / ud」页）';
-    const result = await api('/api/parse', { url: currentUrl() });
+    const result = await api('/api/parse', { url: currentUrl(), options: parseOptions() });
     if (!result.ok) {
       $('#parse-info').innerHTML = `<span class="error">解析失败：${escapeHtml(result.error)}。可直接手填 -p / -S。</span>`;
       return;
     }
     state.parsed = result.data;
     state.pages.clear();
+    // 默认勾选由后端按命令行同一套规则算好: ep 只勾该集、md 勾非 PV、其余全勾。
+    const defaults = Array.isArray(result.data.defaultPages)
+      ? result.data.defaultPages
+      : result.data.pages.map(page => page.index);
+    defaults.forEach(index => state.pages.add(index));
+    state.defaultNote = result.data.defaultPageNote || '';
     state.pagesTouched = false;
     state.series.clear();
     state.episodeCache.clear();
     state.tracks = { video: {}, audio: {}, subtitles: {} };
     state.trackCache = {};
     updatePageLock();
-    $('#parse-info').innerHTML = `<span class="ok">${escapeHtml(result.data.title)}</span> <span class="muted">· ${result.data.pages.length} 个分P · ${escapeHtml(result.data.apiType)}</span>`;
+    const spaceHint = result.data.isSpace
+      ? '<br><span class="error">这是 UP 主空间链接：不勾 --download-all 只会导出投稿清单，不会下载视频。</span>'
+      : '';
+    $('#parse-info').innerHTML = `<span class="ok">${escapeHtml(result.data.title)}</span> <span class="muted">· ${result.data.pages.length} 个分P · ${escapeHtml(result.data.apiType)}</span>${spaceHint}`;
     renderPages();
     renderSeries();
     schedulePreview('download');
@@ -1252,8 +1276,13 @@ async function init() {
       state.parsed.pages.forEach(page => state.pages.add(page.index));
     }
     if (button.dataset.pages === 'none') {
+      // 回到地址自带的默认选集(ep 一集、md 不含 PV、其余全集), 而不是空集合。
       state.pagesTouched = false;
       state.pages.clear();
+      const defaults = Array.isArray(state.parsed.defaultPages)
+        ? state.parsed.defaultPages
+        : state.parsed.pages.map(page => page.index);
+      defaults.forEach(index => state.pages.add(index));
     }
     if (button.dataset.pages === 'last') {
       state.pagesTouched = true;

@@ -558,6 +558,26 @@ partial class Program
         return (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, input, savePathFormat, lang, aidOri, delay);
     }
 
+    /// <summary>
+    /// 把当前请求的网络与凭据字段同步到全局 Config。命令行入口由 SetUpWork 做这件事;
+    /// GUI 的解析/取轨不经过 SetUpWork, 若不显式同步, 表单里的 -c/--host/--area 不会生效,
+    /// 页面拿到的分P与轨道就会和真正执行时不是同一套接口数据。
+    /// </summary>
+    internal static void ApplyRequestConfig(MyOption myOption)
+    {
+        Config.HOST = myOption.Host;
+        Config.EPHOST = myOption.EpHost;
+        Config.TVHOST = myOption.TvHost;
+        Config.AREA = myOption.Area;
+        Config.COOKIE = myOption.Cookie;
+        Config.TOKEN = myOption.AccessToken.Replace("access_token=", "");
+        if (!string.IsNullOrEmpty(myOption.UserAgent)) HTTPUtil.UserAgent = myOption.UserAgent;
+        TrustConfiguredCookieHosts(myOption);
+    }
+
+    /// <summary>GUI 取轨不经过 GetVideoInfoAsync 的加载凭据步骤, 这里补一次文件回退。</summary>
+    internal static void LoadCredentialsForParse(MyOption myOption) => LoadCredentials(myOption);
+
     private static void TrustConfiguredCookieHosts(MyOption myOption)
     {
         var configuredHosts = new[] { myOption.Host, myOption.EpHost, myOption.TvHost, myOption.UposHost }

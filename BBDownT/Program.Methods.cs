@@ -952,50 +952,52 @@ internal partial class Program
     }
 
     /// <summary>
-    /// 获取选中的分P列表
+    /// 获取选中的分P列表。显式 -p 优先; 没写 -p 时按输入形态取默认选集(见 <see cref="ResolveDefaultPages"/>)。
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <param name="vInfo"></param>
-    /// <param name="input"></param>
-    /// <returns></returns>
     internal static List<string>? GetSelectedPages(MyOption myOption, VInfo vInfo, string input)
     {
-        List<string>? selectedPages = null;
-        List<Page> pagesInfo = vInfo.PagesInfo;
         string selectPage = myOption.SelectPage;
+        if (myOption.SelectPageSpecified || !string.IsNullOrWhiteSpace(selectPage))
+            return PageSelectionParser.Parse(selectPage, vInfo.PagesInfo.Count);
 
-        if (!myOption.SelectPageSpecified && string.IsNullOrWhiteSpace(selectPage))
-        {
-            // md 链接是整季入口: 默认全集但排除 PV, 需要包含PV请显式 -p ALL
-            if (IsBangumiMdSource(input))
-            {
-                var nonPvPages = pagesInfo.Where(p => !p.pvSection).Select(p => p.index.ToString()).ToList();
-                if (nonPvPages.Count > 0 && nonPvPages.Count < pagesInfo.Count)
-                {
-                    Log("检测到番剧 media/md 链接, 未指定分P, 默认下载全部剧集(不含PV); 如需包含PV请使用 -p ALL");
-                    return nonPvPages;
-                }
-                Log("检测到番剧 media/md 链接, 未指定分P, 默认下载全部剧集; 如需指定可用 -p (如 -p 1-3)");
-                return null;
-            }
-            //如果用户没有选择分P, 根据epid或query param来确定某一集
-            if (!string.IsNullOrEmpty(vInfo.Index))
-            {
-                selectedPages = [vInfo.Index];
-                Log("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
-            }
-            else if (!string.IsNullOrEmpty(GetQueryString("p", input)))
-            {
-                selectedPages = [GetQueryString("p", input)];
-                Log("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
-            }
-        }
-        else
-        {
-            selectedPages = PageSelectionParser.Parse(selectPage, pagesInfo.Count);
-        }
+        var (pages, reason) = ResolveDefaultPages(vInfo, input);
+        if (reason is not null) Log(reason);
+        return pages;
+    }
 
-        return selectedPages;
+    /// <summary>
+    /// 未指定 -p 时的默认选集。命令行与 GUI 共用这一份: 同一条地址在预览里勾中的P, 必须就是真跑时下载的P。
+    /// 默认值随输入形态变化(md 整季不含 PV、ep 只下该集、其余全集), 所以调用方要把结果写成显式 -p,
+    /// 不能把"省略 -p"当成一种稳定的表达。Pages 为 null 表示全部。
+    /// </summary>
+    internal static (List<string>? Pages, string? Reason) ResolveDefaultPages(VInfo vInfo, string input)
+    {
+        var pagesInfo = vInfo.PagesInfo;
+        // md 链接是整季入口: 默认全集但排除 PV, 需要包含PV请显式 -p ALL
+        if (IsBangumiMdSource(input))
+        {
+            var nonPvPages = pagesInfo.Where(p => !p.pvSection).Select(p => p.index.ToString()).ToList();
+            if (nonPvPages.Count > 0 && nonPvPages.Count < pagesInfo.Count)
+            {
+                return (nonPvPages,
+                    "检测到番剧 media/md 链接, 未指定分P, 默认下载全部剧集(不含PV); 如需包含PV请使用 -p ALL");
+            }
+            return (null,
+                "检测到番剧 media/md 链接, 未指定分P, 默认下载全部剧集; 如需指定可用 -p (如 -p 1-3)");
+        }
+        //如果用户没有选择分P, 根据epid或query param来确定某一集
+        if (!string.IsNullOrEmpty(vInfo.Index))
+        {
+            return ([vInfo.Index],
+                "程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
+        }
+        var queryPage = GetQueryString("p", input);
+        if (!string.IsNullOrEmpty(queryPage))
+        {
+            return ([queryPage],
+                "程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
+        }
+        return (null, null);
     }
 
     /// <summary>

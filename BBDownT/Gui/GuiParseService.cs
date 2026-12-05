@@ -25,7 +25,10 @@ internal sealed record GuiParseResult(
     bool IsBangumi,
     IReadOnlyList<GuiPageInfo> Pages,
     IReadOnlyList<GuiSeasonInfo> Seasons,
-    IReadOnlyList<GuiSectionInfo> UgcSections);
+    IReadOnlyList<GuiSectionInfo> UgcSections,
+    int[]? DefaultPages,
+    string? DefaultPageNote,
+    bool IsSpace = false);
 
 internal sealed record GuiTrackInfo(int Index, string Label);
 
@@ -42,11 +45,30 @@ internal sealed record GuiTracksResult(
 /// </summary>
 internal static class GuiParseService
 {
-    /// <summary>把 url 按真实命令行规则装配成 MyOption: 配置文件补默认值, 命令行(这里只有 url)优先。</summary>
-    internal static MyOption? Bind(RootCommand rootCommand, string url, out string? error)
+    /// <summary>
+    /// 把 url 按真实命令行规则装配成 MyOption: 配置文件补默认值, 表单里已经写出的参数优先。
+    /// 页面解析/取轨必须和"开始"用同一份参数, 否则 -e、--audio-language、-tv 这些改动会让
+    /// 页面上的第 N 条轨道和真正执行时指向的不是同一条。
+    /// </summary>
+    internal static MyOption? Bind(
+        RootCommand rootCommand, string url, IReadOnlyDictionary<string, string?>? options, out string? error)
     {
         error = null;
-        var args = new List<string> { url };
+        // 解析要的是"地址本身默认下哪些P", 不能把页面上已经算好的 -p/-S 再带进来。
+        var filtered = options is null
+            ? new Dictionary<string, string?>(StringComparer.Ordinal)
+            : new Dictionary<string, string?>(options, StringComparer.Ordinal);
+        filtered.Remove("select-page");
+        filtered.Remove("select-series");
+        var built = GuiCommandLine.Build(new GuiRunRequest
+        {
+            Command = "download",
+            Url = url,
+            Options = filtered
+        }, out error);
+        if (built is null) return null;
+
+        var args = built.Argv.ToList();
         if (!BBDownTConfigParser.HandleConfig(args, rootCommand))
         {
             error = "读取 BBDownT.config 失败, 详见终端输出";
@@ -62,11 +84,20 @@ internal static class GuiParseService
         return CommandLineInvoker.MyOptionBinder.Bind(parseResult, url);
     }
 
-    internal static async Task<(GuiParseResult Result, GuiCachedParse Cache)> ParseAsync(RootCommand rootCommand, string url)
+    internal static MyOption? Bind(RootCommand rootCommand, string url, out string? error) =>
+        Bind(rootCommand, url, null, out error);
+
+    internal static async Task<(GuiParseResult Result, GuiCachedParse Cache)> ParseAsync(
+        RootCommand rootCommand, string url, IReadOnlyDictionary<string, string?>? options = null)
     {
-        var option = Bind(rootCommand, url, out var error)
+        var option = Bind(rootCommand, url, options, out var error)
             ?? throw new InvalidOperationException(error ?? "无法解析该地址");
+        // 解析也要用表单里的 Cookie/Host/Area/UA, 不能只靠上一次解析留下的全局状态。
+        Program.ApplyRequestConfig(option);
         var (aidOri, vInfo, apiType) = await Program.GetVideoInfoAsync(option, url, url);
+        // 默认选集与命令行同一份逻辑: 页面把它展开成勾选并写成显式 -p, 不能靠"省略 -p"的隐含默认。
+        var (defaultPages, _) = Program.ResolveDefaultPages(vInfo, url);
+        var defaultIndexes = defaultPages?.Select(int.Parse).ToArray();
         var result = new GuiParseResult(
             vInfo.Title,
             apiType,
@@ -84,22 +115,39 @@ internal static class GuiParseService
                 section.SectionId,
                 section.Title,
                 section.Episodes.Count,
-                section.Episodes.Select((episode, index) => new GuiEpisodeInfo(index + 1, episode.Title, episode.PageCount)).ToArray())).ToArray());
+                section.Episodes.Select((episode, index) => new GuiEpisodeInfo(index + 1, episode.Title, episode.PageCount)).ToArray())).ToArray(),
+            defaultIndexes,
+            DescribeDefaultPages(defaultIndexes, vInfo.PagesInfo.Count),
+            vInfo is SpaceVideoInfo);
         return (result, new GuiCachedParse(url, vInfo, aidOri, apiType, option));
     }
+
+    /// <summary>默认选集的提示文案; null 表示"全部", 不额外解释。</summary>
+    internal static string? DescribeDefaultPages(int[]? pages, int total) => pages switch
+    {
+        null => null,
+        { Length: 1 } => $"按地址默认只下第 {pages[0]} 集",
+        _ => $"按地址默认下 {pages.Length}/{total} 集（不含 PV）"
+    };
 
     /// <summary>
     /// 系列/分区的选集明细。UGC 的条目已经随解析返回; PGC 的季要按 seasonId 再查一次 ss,
     /// 这里返回的顺序与 -S "季名=选集" 交给子进程的 -p 完全一致, 页面勾第几集就下第几集。
     /// </summary>
     internal static async Task<IReadOnlyList<GuiEpisodeInfo>> SeriesEpisodesAsync(
-        RootCommand rootCommand, GuiSession session, string url, string kind, long id)
+        RootCommand rootCommand, GuiSession session, string url, string kind, long id,
+        IReadOnlyDictionary<string, string?>? options = null)
     {
         var cached = session.Find(url);
         if (cached is null)
         {
-            cached = (await ParseAsync(rootCommand, url)).Cache;
+            cached = (await ParseAsync(rootCommand, url, options)).Cache;
             session.Remember(cached);
+        }
+        else if (options is not null && Bind(rootCommand, url, options, out _) is { } rebound)
+        {
+            // 页面解析后可能改过 -intl/-tv 等参数, 选区明细要用当前参数重新装配的 Option。
+            cached = cached with { Option = rebound };
         }
 
         if (string.Equals(kind, "section", StringComparison.OrdinalIgnoreCase))
@@ -128,14 +176,19 @@ internal static class GuiParseService
     }
 
     internal static async Task<GuiTracksResult> TracksAsync(
-        RootCommand rootCommand, GuiSession session, string url, int pageIndex, string? kind = null, long id = 0)
+        RootCommand rootCommand, GuiSession session, string url, int pageIndex,
+        string? kind = null, long id = 0, IReadOnlyDictionary<string, string?>? options = null)
     {
         var root = session.Find(url);
         if (root is null)
         {
-            var parsed = await ParseAsync(rootCommand, url);
+            var parsed = await ParseAsync(rootCommand, url, options);
             root = parsed.Cache;
             session.Remember(root);
+        }
+        else if (options is not null && Bind(rootCommand, url, options, out _) is { } rebound)
+        {
+            root = root with { Option = rebound };
         }
 
         var source = root;
@@ -163,6 +216,8 @@ internal static class GuiParseService
 
         // 与 DownloadPageAsync 完全同一套取数与排序: 编码过滤用 -e 的第一个, 配音语言照传,
         // 否则网页显示的"第 N 条"到了下载侧会指向另一条轨道。
+        Program.ApplyRequestConfig(source.Option);
+        Program.LoadCredentialsForParse(source.Option);
         var encodingPriority = Program.ParseEncodingPriority(source.Option, out var firstEncoding);
         var dfnPriority = Program.ParseDfnPriority(source.Option);
         var requestedAudioLanguage = AudioLanguageSelection.Normalize(source.Option.AudioLanguage);
@@ -201,8 +256,9 @@ internal static class GuiParseService
         GuiSession session, string key, string arg, string url, MyOption option)
     {
         var cached = session.FindSourceParse(key);
-        if (cached is not null) return cached;
+        if (cached is not null) return cached with { Option = option };
 
+        Program.ApplyRequestConfig(option);
         var (aidOri, info, apiType) = await Program.GetVideoInfoAsync(option, arg, url);
         var parsed = new GuiCachedParse(url, info, aidOri, apiType, option);
         session.RememberSourceParse(key, parsed);

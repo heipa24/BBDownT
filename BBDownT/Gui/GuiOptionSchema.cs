@@ -16,7 +16,8 @@ internal sealed record GuiOptionInfo(
     bool UdOnly,
     bool UdBlocked,
     string Group,
-    string Default);
+    string Default,
+    string UdDefault);
 
 internal static class GuiOptionSchema
 {
@@ -47,7 +48,8 @@ internal static class GuiOptionSchema
                 CommandLineInvoker.IsUpdateDownloadedOnly(option),
                 UdBlockedNames.Contains(name),
                 GroupOf(name),
-                DefaultOf(defaults, name)));
+                DefaultOf(defaults, name),
+                UdDefaultOf(defaults, name)));
         }
         return result;
     }
@@ -105,6 +107,15 @@ internal static class GuiOptionSchema
             _ => value.ToString() ?? ""
         };
     }
+
+    /// <summary>
+    /// ud 的 binder 会把没写 --delay-per-video 的默认值改成目录间 3 秒;
+    /// 页面按命令分别显示, 否则追更页会写着 10、实际只等 3。
+    /// </summary>
+    private static string UdDefaultOf(MyOption defaults, string name) =>
+        name == "delay-per-video"
+            ? UpdateDownloaded.DefaultDirectoryDelaySeconds.ToString()
+            : DefaultOf(defaults, name);
 
     internal static string ToPascal(string name) =>
         string.Concat(name.Split('-', StringSplitOptions.RemoveEmptyEntries)

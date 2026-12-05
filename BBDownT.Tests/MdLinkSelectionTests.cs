@@ -116,6 +116,50 @@ public class MdLinkSelectionTests
     }
 
     [Fact]
+    public void ResolveDefaultPages_MdWithoutPv_ReturnsAllWithReason()
+    {
+        var vInfo = CreateBangumi(3, "3");
+
+        var (pages, reason) = Program.ResolveDefaultPages(vInfo, "md28230042");
+
+        Assert.Null(pages);
+        Assert.Contains("media/md", reason!);
+    }
+
+    [Fact]
+    public void ResolveDefaultPages_MdWithPv_ReturnsNonPvPages()
+    {
+        var vInfo = CreateBangumi(6, "1", pvPageIndexes: 6);
+
+        var (pages, reason) = Program.ResolveDefaultPages(vInfo, "https://www.bilibili.com/bangumi/media/md28230042");
+
+        Assert.Equal(new[] { "1", "2", "3", "4", "5" }, pages);
+        Assert.Contains("不含PV", reason!);
+    }
+
+    [Fact]
+    public void ResolveDefaultPages_EpLink_ReturnsIndexWithReason()
+    {
+        var vInfo = CreateBangumi(3, "3");
+
+        var (pages, reason) = Program.ResolveDefaultPages(vInfo, "https://www.bilibili.com/bangumi/play/ep340931");
+
+        Assert.Equal(new[] { "3" }, pages);
+        Assert.NotNull(reason);
+    }
+
+    [Fact]
+    public void ResolveDefaultPages_PlainLink_ReturnsAllWithoutReason()
+    {
+        var vInfo = CreateBangumi(3, "");
+
+        var (pages, reason) = Program.ResolveDefaultPages(vInfo, "BV1xx411c7mD");
+
+        Assert.Null(pages);
+        Assert.Null(reason);
+    }
+
+    [Fact]
     public void ResolvePageTitle_PrefersSectionTitleOverride()
     {
         var vInfo = CreateBangumi(2, "1");

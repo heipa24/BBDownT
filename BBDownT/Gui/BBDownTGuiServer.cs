@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.Diagnostics;
 using System.IO;
@@ -25,6 +26,7 @@ internal static class BBDownTGuiEntry
 internal sealed class GuiUrlRequest
 {
     public string? Url { get; set; }
+    public Dictionary<string, string?>? Options { get; set; }
 }
 
 internal sealed class GuiTracksRequest
@@ -33,6 +35,7 @@ internal sealed class GuiTracksRequest
     public int Page { get; set; }
     public string? Kind { get; set; }
     public long Id { get; set; }
+    public Dictionary<string, string?>? Options { get; set; }
 }
 
 internal sealed class GuiSeriesEpisodesRequest
@@ -40,6 +43,7 @@ internal sealed class GuiSeriesEpisodesRequest
     public string? Url { get; set; }
     public string? Kind { get; set; }
     public long Id { get; set; }
+    public Dictionary<string, string?>? Options { get; set; }
 }
 
 internal sealed class GuiLoginStartRequest
@@ -235,7 +239,7 @@ internal sealed class BBDownTGuiServer
             if (string.IsNullOrWhiteSpace(request.Url)) return Results.Json(new { ok = false, error = "缺少视频地址" });
             try
             {
-                var parsed = await GuiParseService.ParseAsync(rootCommand, request.Url.Trim());
+                var parsed = await GuiParseService.ParseAsync(rootCommand, request.Url.Trim(), request.Options);
                 session.Remember(parsed.Cache);
                 return Results.Json(new { ok = true, data = parsed.Result });
             }
@@ -250,7 +254,8 @@ internal sealed class BBDownTGuiServer
             if (string.IsNullOrWhiteSpace(request.Url)) return Results.Json(new { ok = false, error = "缺少视频地址" });
             try
             {
-                var tracks = await GuiParseService.TracksAsync(rootCommand, session, request.Url.Trim(), request.Page, request.Kind, request.Id);
+                var tracks = await GuiParseService.TracksAsync(
+                    rootCommand, session, request.Url.Trim(), request.Page, request.Kind, request.Id, request.Options);
                 return Results.Json(new { ok = true, data = tracks });
             }
             catch (Exception e)
@@ -266,7 +271,7 @@ internal sealed class BBDownTGuiServer
             try
             {
                 var episodes = await GuiParseService.SeriesEpisodesAsync(
-                    rootCommand, session, request.Url.Trim(), request.Kind ?? "season", request.Id);
+                    rootCommand, session, request.Url.Trim(), request.Kind ?? "season", request.Id, request.Options);
                 return Results.Json(new { ok = true, data = episodes });
             }
             catch (Exception e)
