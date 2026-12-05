@@ -103,12 +103,89 @@ public class UgcSeriesSelectionTests
     }
 
     [Fact]
-    public void Match_SingleUntitledSection_Rejects()
+    public void Match_SingleUntitledSection_IsFlat()
     {
         var info = Info(Section(10, "", Episode("BV1", "a"), Episode("BV2", "b")));
 
-        var error = Assert.Throws<InvalidOperationException>(() => UgcSeriesSelection.Match(info, true, []));
-        Assert.Contains("没有分区", error.Message);
+        var target = Assert.Single(UgcSeriesSelection.Match(info, true, []));
+
+        Assert.Equal("", target.DirectoryName);
+        Assert.Equal("正片", target.Section.Title);
+        Assert.Equal(new[] { 1, 2 }, target.Videos.Select(v => v.GlobalIndex));
+        Assert.Equal(new[] { 1, 2 }, target.Videos.Select(v => v.LocalIndex));
+    }
+
+    [Fact]
+    public void Match_SingleDefaultSection_IsFlat()
+    {
+        var info = Info(Section(10, "正片", Episode("BV1", "a"), Episode("BV2", "b")));
+
+        var target = Assert.Single(UgcSeriesSelection.Match(info, true, []));
+
+        Assert.Equal("", target.DirectoryName);
+        Assert.Equal("正片", target.Section.Title);
+        Assert.Equal(2, target.Videos.Count);
+    }
+
+    [Fact]
+    public void Match_FlatCollection_SelectsByNumber()
+    {
+        var info = Info(Section(10, "正片",
+            Episode("BV1", "a"), Episode("BV2", "b"), Episode("BV3", "c"), Episode("BV4", "d")));
+
+        var (all, picks) = SeriesSelectionParser.Parse("1-3");
+        var target = Assert.Single(UgcSeriesSelection.Match(info, all, picks));
+
+        Assert.Equal(new[] { "BV1", "BV2", "BV3" }, target.Videos.Select(v => v.Episode.Bvid));
+        Assert.Equal(new[] { 1, 2, 3 }, target.Videos.Select(v => v.GlobalIndex));
+    }
+
+    [Fact]
+    public void Match_FlatCollection_SelectsByLast()
+    {
+        var info = Info(Section(10, "正片", Episode("BV1", "a"), Episode("BV2", "b")));
+
+        var (all, picks) = SeriesSelectionParser.Parse("LAST");
+        var target = Assert.Single(UgcSeriesSelection.Match(info, all, picks));
+
+        Assert.Equal("BV2", Assert.Single(target.Videos).Episode.Bvid);
+    }
+
+    [Fact]
+    public void Match_FlatCollection_SelectsByZhengPian()
+    {
+        var info = Info(Section(10, "正片", Episode("BV1", "a"), Episode("BV2", "b"), Episode("BV3", "c")));
+
+        var (all, picks) = SeriesSelectionParser.Parse("正片=2-3");
+        var target = Assert.Single(UgcSeriesSelection.Match(info, all, picks));
+
+        Assert.Equal(new[] { "BV2", "BV3" }, target.Videos.Select(v => v.Episode.Bvid));
+    }
+
+    [Fact]
+    public void Match_FlatCollection_CollectionTitleIsNotAName()
+    {
+        var info = Info(Section(10, "", Episode("BV1", "a"), Episode("BV2", "b")));
+
+        // 合集标题不再当分区名: 平铺合集统一叫"正片", 否则标题是数字时会和序号打架
+        var (all, picks) = SeriesSelectionParser.Parse("高中数学大合集=2");
+
+        var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(info, all, picks));
+        Assert.Contains("正片", error.Message);
+        Assert.Contains("1-3", error.Message);
+    }
+
+    [Fact]
+    public void Match_SingleCustomSection_IsNotFlat()
+    {
+        var info = Info(Section(10, "函数", Episode("BV1", "a")));
+
+        var target = Assert.Single(UgcSeriesSelection.Match(info, true, []));
+        Assert.Equal("函数", target.DirectoryName);
+
+        var (all, picks) = SeriesSelectionParser.Parse("1-3");
+        var error = Assert.Throws<ArgumentException>(() => UgcSeriesSelection.Match(info, all, picks));
+        Assert.Contains("没有叫", error.Message);
     }
 
     [Fact]

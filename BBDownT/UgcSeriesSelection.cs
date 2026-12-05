@@ -26,8 +26,10 @@ internal static class UgcSeriesSelection
         var sections = info.UgcSections;
         if (sections.Count == 0)
             throw new InvalidOperationException("该视频不属于任何 UGC 合集(接口没有返回 ugc_season), 无法使用 -S/--select-series");
-        if (sections.Count == 1 && string.IsNullOrWhiteSpace(sections[0].Title))
-            throw new InvalidOperationException("该合集没有分区, -S 只能按分区选择; 请改用合集页链接下载");
+
+        // 单个默认分区("正片" 或空标题)在页面上就是"没有分区": 平铺到合集根目录, 不造分区层。
+        if (sections.Count == 1 && IsDefaultSection(sections[0]))
+            return [MatchDefaultSection(sections[0], all, picks)];
 
         // 先把整个合集的序号排好: 分区顺序 + 分区内顺序, 与页面上的顺序一致。
         var videos = new Dictionary<long, List<UgcVideoTarget>>();
@@ -79,6 +81,64 @@ internal static class UgcSeriesSelection
             result.Add(new UgcSectionTarget(section, directory, list));
         }
         return result;
+    }
+
+    /// <summary>
+    /// 只有一个名为"正片"或标题为空的分区时, 页面上的合集就是一份平铺清单。它不是用户建的
+    /// 分区, 所以 -S 统一用"正片"称呼它; 合集名不再参与匹配, 避免标题恰好是数字时和序号混淆。
+    /// </summary>
+    internal static bool IsDefaultSection(UgcSectionRef section) =>
+        string.IsNullOrWhiteSpace(section.Title)
+        || string.Equals(section.Title.Trim(), "正片", StringComparison.Ordinal);
+
+    private static UgcSectionTarget MatchDefaultSection(UgcSectionRef section, bool all,
+        IReadOnlyList<SeriesPick> picks)
+    {
+        var episodes = section.Episodes;
+
+        var wanted = new SortedSet<int>();
+        if (all)
+        {
+            for (var index = 1; index <= episodes.Count; index++) wanted.Add(index);
+        }
+        else
+        {
+            foreach (var pick in picks)
+            {
+                if (Same(pick.Name, "正片"))
+                {
+                    foreach (var index in pick.Pages is null
+                                 ? Enumerable.Range(1, episodes.Count)
+                                 : UgcSeriesPlan.SelectLocalIndexes(pick.Pages, episodes.Count))
+                        wanted.Add(index);
+                }
+                else if (pick.Pages is null && IsIndexSelection(pick.Name))
+                {
+                    foreach (var index in UgcSeriesPlan.SelectLocalIndexes(pick.Name, episodes.Count))
+                        wanted.Add(index);
+                }
+                else
+                {
+                    throw new ArgumentException(
+                        $"该合集没有分区, “{pick.Name}” 既不是“正片”也不是序号。"
+                        + "可用 -S ALL、-S \"正片=1-3\", 或直接 -S 1-3");
+                }
+            }
+        }
+
+        return new UgcSectionTarget(
+            new UgcSectionRef(section.SectionId, "正片", episodes),
+            "",
+            wanted.Select(index => new UgcVideoTarget(episodes[index - 1], index, index)).ToList());
+    }
+
+    /// <summary>纯序号写法: 1 / 1-3 / 1,3,5 / LAST。名字先按"正片"匹配, 匹配不上才走这里。</summary>
+    private static bool IsIndexSelection(string raw)
+    {
+        var text = raw.Trim();
+        if (text.Equals("LAST", StringComparison.OrdinalIgnoreCase)) return true;
+        if (text.Length == 0 || !text.Any(char.IsAsciiDigit)) return false;
+        return text.All(c => char.IsAsciiDigit(c) || c is ',' or '-');
     }
 
     private static bool Same(string? left, string? right) =>

@@ -74,6 +74,47 @@ public class SeriesOutputPlanTests
     }
 
     [Fact]
+    public void FindExistingUgcPartitionDirectory_FindsFlatDirBySeriesIdEvenWhenRenamed()
+    {
+        var work = NewTemp();
+        try
+        {
+            var dir = Path.Combine(work, "改过名的合集");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, BbdowntMetadataReader.FileName),
+                """{"version":2,"kind":"partition","title":"正片","seriesId":9525605,"seriesTitle":"源能邀请赛","sectionId":10672877,"sources":[]}""");
+
+            Assert.Equal(dir, SeriesOutputPlan.FindExistingUgcPartitionDirectory(work, 9525605, "源能邀请赛", 10672877));
+            Assert.Null(SeriesOutputPlan.FindExistingUgcPartitionDirectory(work, 1, "别的合集", 2));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    [Fact]
+    public void FindChildUgcPartitionDirectory_FindsLegacyZhengPianDir()
+    {
+        var work = NewTemp();
+        try
+        {
+            var root = Path.Combine(work, "源能邀请赛");
+            var legacy = Path.Combine(root, "正片");
+            Directory.CreateDirectory(legacy);
+            File.WriteAllText(Path.Combine(legacy, BbdowntMetadataReader.FileName),
+                """{"version":2,"kind":"partition","title":"正片","seriesId":9525605,"seriesTitle":"源能邀请赛","sectionId":10672877,"sources":[]}""");
+
+            Assert.Equal(legacy, SeriesOutputPlan.FindChildUgcPartitionDirectory(root, 9525605, 10672877));
+            Assert.Null(SeriesOutputPlan.FindChildUgcPartitionDirectory(root, 1, 2));
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+
+    [Fact]
     public void FindExistingSeriesDirectory_FallsBackToNameOnlyWhenItIsAContainer()
     {
         var work = NewTemp();

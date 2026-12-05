@@ -149,13 +149,15 @@ BBDownT ud . --new-seasons
 -S "函数=1-3"
 ```
 
-`分区名=选集` 的序号是**分区内**序号（`UgcSeriesPlan.SelectLocalIndexes`，支持 `ALL`/`LAST`/`1,3-5`，越界报错）。视频内部的分P全下，不再二次筛选。`ALL` 不跳过任何条目，包括 198P 的"分P大合集版本"。只有一个标题为空的 section 视为"没有分区"，直接拒绝并提示改用合集页链接。
+`分区名=选集` 的序号是**分区内**序号（`UgcSeriesPlan.SelectLocalIndexes`，支持 `ALL`/`LAST`/`1,3-5`，越界报错）。视频内部的分P全下，不再二次筛选。`ALL` 不跳过任何条目，包括 198P 的"分P大合集版本"。
 
-`UgcSeriesSelection.Match` 先按分区顺序 + 分区内顺序给全合集编号，得到每个视频的 `GlobalIndex`（1 起）与 `LocalIndex`（1 起）；分区目录名用 `UgcSeriesPlan.SectionDirectory` 清洗，撞名时追加 `_{sectionId}`。
+接口只返回一个默认分区（标题为空或“正片”）时，页面上就是"没有分区"。`Match` 把它当作平铺清单：`DirectoryName=""`，`Section.Title` 统一写“正片”，选集用 `-S "正片=1-3"`，也支持纯序号语法糖 `-S 1-3`、`-S 1,3,5`、`-S LAST`。纯序号只在无分区合集里解释；合集标题不再当分区名，避免标题恰好是数字时与序号冲突。
+
+`UgcSeriesSelection.Match` 先按分区顺序 + 分区内顺序给全合集编号，得到每个视频的 `GlobalIndex`（1 起）与 `LocalIndex`（1 起）；无分区合集两者相同。有分区时目录名用 `UgcSeriesPlan.SectionDirectory` 清洗，撞名时追加 `_{sectionId}`。
 
 ### 输出与命名
 
-UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头判断）；全局 `-p` 已由入口的 `-S`/`-p` 互斥检查拒绝，`RunUgcAsync` 里的忽略告警仅作兜底。分区目录下平铺视频文件，不建视频目录：
+UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头判断）；全局 `-p` 已由入口的 `-S`/`-p` 互斥检查拒绝，`RunUgcAsync` 里的忽略告警仅作兜底。有分区时分区目录下平铺视频文件，不建视频目录：
 
 ```
 高中数学大合集/
@@ -164,10 +166,18 @@ UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头�
     [P18]2 函数学着太抽象？先看这个理解f（x）逻辑核心！.mp4
 ```
 
+无分区时直接平铺在合集根目录，不造 `正片/`：
+
+```
+神在人间/
+  [P1]1 月老剪线【AI全民制作人】.mp4
+  [P2]2 财神查账-比干无心【AI全民制作人】.mp4
+```
+
 - 单P：`[P{全集序号}]{分区内序号} <videoTitle>`（`UgcSeriesPlan.SinglePagePattern`）
 - 多P：同上再追加 `_P<pageNumber>_<pageTitle>`（`MultiPagePattern`）
 
-`BuildUgcChild` 把 `WorkDir` 与 `BbdowntJsonDir` 都指向分区目录，`SelectPage="ALL"`、`SelectPageSpecified=true`，并带上 `PartitionContext`（分区身份 + 全局/分区序号）。
+`BuildUgcChild` 把 `WorkDir` 与 `BbdowntJsonDir` 都指向分区目录（无分区时就是合集根目录），`SelectPage="ALL"`、`SelectPageSpecified=true`，并带上 `PartitionContext`（分区身份 + 全局/分区序号）。
 
 ### 分区目录的 bbdownt.json
 
@@ -177,7 +187,7 @@ UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头�
 |---|---|
 | `version` | `2` |
 | `kind` | `"partition"` |
-| `title` / `sectionId` / `seriesId` / `seriesTitle` | 分区名与合集身份 |
+| `title` / `sectionId` / `seriesId` / `seriesTitle` | 分区名（无分区写“正片”）与合集身份 |
 | `sourceUrl` | 本次输入的链接；空值时保留原值（`ud` 重跑不覆盖） |
 | `sources[]` | 分区内已下载的每个视频一条，按 `bvid` 合并 |
 | `sources[].bvid` / `url` / `title` / `aid` / `selectPage` / `ownerName` / `pubTime` | 视频身份与来源 |
@@ -188,7 +198,9 @@ UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头�
 
 ### 批量调度
 
-`RunUgcAsync`：告警忽略 `-F/-M/-p` → 合集目录 `FindExistingSeriesDirectory(..., "ugc") ?? workDir/Clean(合集标题)` → 干跑列分区与视频 → `SeriesMetadata.Initialize(..., source: "ugc")` → 逐分区逐视频 `BuildUgcChild` + `ExecuteWorkAsync(batchEntry: true)`。单个视频失败只记日志并继续，分区结束 `UpdateSeason(state, dir, null, videoCount)`，最后汇总"共 n 个分区 / m 个视频，失败 k 个"。
+`RunUgcAsync`：告警忽略 `-F/-M/-p` → 合集目录定位 → 干跑列分区与视频 → 有分区时 `SeriesMetadata.Initialize(..., source: "ugc")` → 逐分区逐视频 `BuildUgcChild` + `ExecuteWorkAsync(batchEntry: true)`。单个视频失败只记日志并继续，分区结束 `UpdateSeason(state, dir, null, videoCount)`，最后汇总"共 n 个分区 / m 个视频，失败 k 个"。
+
+无分区时目录定位走 `FindExistingUgcPartitionDirectory`（工作目录直接子目录里的 `kind:"partition"`，按 `seriesId` 找回，改名也能认），找不到才用 `workDir/Clean(合集标题)`。如果目标目录下已经有旧版的 `正片/` 分区清单，就沿用旧结构（`flat=false`），避免升级后整份重下；全新合集才平铺。无分区不写 `kind:"series"`，也不调 `Initialize`/`UpdateSeason`，根目录的 `kind:"partition"` 由第一个视频的 `PartitionContext` 写出。
 
 `FindExistingSeriesDirectory` 的 `source` 过滤把 PGC 与 UGC 的系列目录分开：UGC 只认 `source == "ugc"` 的目录，PGC（`source` 为 null）跳过 UGC 目录。
 
@@ -196,7 +208,7 @@ UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头�
 
 `ResolveTargets` 把 `kind == "partition"` 的目录当作"成品就在本目录"的单元，`ExecDir` 返回自身。`Scan` 把它展开成每个 source 一条 `BbdowntMetadata`（`Url`/`Pages` 来自 source，`SelectPage="ALL"`，带 `GlobalIndex`/`LocalIndex`）。`BuildChild` 对 partition 重新设置 `WorkDir`/`BbdowntJsonDir`，按 `globalIndex`/`localIndex` 重建 `SinglePagePattern`/`MultiPagePattern`，并把 `pages[].file` 放进 `UpdateRecordedFiles`——这样 `ud` 按当初的名字找到成片并跳过，序号或标题漂移也不会重下。
 
-**自动发现合集新增视频**：分区清单只记已下载过的来源，`Scan` 只能重放它们。`RunAsync` 在 `Scan` 之后调用 `DiscoverUgcAdditionsAsync`：对每个 partition 目录，用 `sources[0].bvid` 重新请求 `view`，`UgcAdditions.Discover` 按 `sectionId` 找到本分区，把 `sources[]` 里没有的 episode 补成待追更条目（`Pages=[]`、`SelectPage="ALL"`、当前 `globalIndex`/`localIndex`）。新增条目排在已有来源之后，下载链路与普通分区来源完全一致。
+**自动发现合集新增视频**：分区清单只记已下载过的来源，`Scan` 只能重放它们。`RunAsync` 在 `Scan` 之后调用 `DiscoverUgcAdditionsAsync`：对每个 partition 目录，用 `sources[0].bvid` 重新请求 `view`，`UgcAdditions.Discover` 按 `sectionId` 找到本分区，把 `sources[]` 里没有的 episode 补成待追更条目（`Pages=[]`、`SelectPage="ALL"`、当前 `globalIndex`/`localIndex`）。无分区合集的 `sectionId` 可能是 0，此时按“唯一的默认分区”认。新增条目排在已有来源之后，下载链路与普通分区来源完全一致。
 
 - 新视频按当前接口顺序编号；已有来源的序号不重排，避免改掉磁盘上已按老前缀命名的文件。
 - 中间插入导致新旧前缀重复时只影响排序展示，文件名仍靠标题区分，各自按自己的 `localIndex` 定位。
@@ -205,20 +217,23 @@ UGC 模式程序固定命名，`-M`/`-F` 忽略并告警（`RunUgcAsync` 开头�
 
 ## 已知边界
 
-- 支持 PGC 系列（番剧/电影/国创）与带分区的 UGC 合集（普通投稿）。课程接口也会把 `IsBangumi` 和 `IsCheese` 同时置真，所以 PGC 判据是 `IsBangumi && Seasons.Count > 0 && SeriesTitle 非空`，不能用 `IsCheese` 排除。
+- 支持 PGC 系列（番剧/电影/国创）与 UGC 合集（普通投稿），包含单个默认分区（“正片”/空标题）的平铺合集。课程接口也会把 `IsBangumi` 和 `IsCheese` 同时置真，所以 PGC 判据是 `IsBangumi && Seasons.Count > 0 && SeriesTitle 非空`，不能用 `IsCheese` 排除。
 - 系列 json 里未选中季的 `title` 为空，这是"不额外发请求"的代价。
 - 电影与动画同名时沿用既有的 `BangumiOutputDirectoryResolver` 分流（电影落 `罗小黑战记1`），`-S` 不新增改名逻辑，`dir` 记分流后的真实目录名。
 - 已存在系列目录只扫工作目录的直接子目录，不递归；系列目录在别处时仍需模板写明 `<seriesTitle>`。
-- UGC 只认单视频链接；合集页链接不进入 `-S`。没有分区的合集直接拒绝。
-- UGC 模式不吃 `-M`/`-F`，也不支持按视频级筛选（只能按分区选），分区内多P无法只取某几个分P；`-p` 与 `-S` 互斥，在入口就被拒绝。
+- UGC 只认单视频链接；合集页链接不进入 `-S`。无分区合集平铺到合集根目录，旧版 `合集名/正片/` 会被识别沿用。
+- UGC 模式不吃 `-M`/`-F`，也不支持按视频级筛选（有分区按分区选，无分区按“正片”序号选），分区内多P无法只取某几个分P；`-p` 与 `-S` 互斥，在入口就被拒绝。
 - `ud -ns/--new-seasons` 依赖新版 `-S` 写下的 `sourceUrl` 与 `seasons[]`；只有 `kind:"series"` 与 `seriesTitle` 的旧 json 会被告警跳过，需重新用一次 `-S` 补写。
 
 ## 验证
 
-- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量、默认模板兜底建目录、平铺季搬迁、非本季不动、同名换名）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、`-S`/`-p` 互斥、选轨与 `-ia` 透传、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定、`-ns`/`--new-seasons` 绑定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1292 通过，5 跳过，0 失败。
+- 单测：`SeriesSelectionTests`（语法、短名/完整名、多义、未命中）、`SeriesOutputPlanTests`（替换、定位、缺变量、默认模板兜底建目录、平铺季搬迁、非本季不动、同名换名）、`SeriesMetadataTests`（初始化、合并、保留未知键）、`SeriesBatchDownloadTests`（子任务、选集回退、`-S`/`-p` 互斥、选轨与 `-ia` 透传、目录反查）、`UpdateDownloadedSeriesTests`（系列展开与季目录回落）、`BangumiInfoFetcherTests`（series/seasons 解析去重）、`CommandLineInvokerTests`（`-S` 绑定、与 `-sd` 共存、默认未指定、`-ns`/`--new-seasons` 绑定）、`SeriesNewSeasonsTests`（菜单新增识别、菜单顺序、无新增、旧版无 seasons 拒绝、重复/非法 seasonId、按 seasonId 而非名称比对）。UGC：`UgcSeriesPlanTests`（前缀/单多P模板/分区内选集/目录名）、`UgcSeriesSelectionTests`（全局与分区序号、ALL、未命中、重名、无分区平铺、纯序号、越界）、`PartitionMetadataTests`（分区头、按 bvid 合并、多P分P合并、未知键、sourceUrl 保留）、`UpdateDownloadedUgcTests`（分区目录识别、Scan 展开、系列根穿透、BuildChild 命名与 json 目录）、`UgcAdditionsTests`（新增识别、中间插入、跨分区全局序号、空来源、sectionId 0 平铺）、`NormalInfoFetcherUgcTests`（ugc_season 解析、缺字段兜底）。全量 `dotnet test BBDownT.sln`：1324 通过，5 跳过，0 失败。
 - 干跑：`ep789546`（明日方舟，12 季）与 `ep32374`（罗小黑战记，3 季）的 `-S ALL` 列表正确；`-S "罗小黑战记"` 报多义并列出 1733/28198；`-S "不存在的季"` 列出全部候选；`--only-show-info` 不创建目录、不写 json。
 - 已有系列目录：临时目录预置 `我的明日方舟/bbdownt.json`（`seriesId 6231`，目录已改名）与 `明日方舟/<季>/bbdownt.json`（无系列 json 的旧容器）两种结构，`-S "小刻的画图写话 中配版=1" -M "<seasonTitle>/[P<pageNumber>]<pageTitle>"` 都写进已有目录并更新系列清单；同名扁平季目录不会被当成系列容器，另建 `<系列名>_series`。
 - UGC 干跑：`BV1NGxxzhEka`（一数「高中数学大合集」，`ugc_season 1533671`，10 分区 190 集）的 `-S ALL` 列出 10 分区 190 视频；`-S "函数=1-3" -M "x/<videoTitle>"` 告警忽略模板，列出 `[P17]1`、`[P18]2`、`[P19]3`；同一命令再给 `-p 2` 会被入口校验直接拒绝。
+- 无分区干跑：6 个样本（`BV1ew19z6Evg` 21 集、`BV1RukxznE3s` 514 集、`BV1vkkyz6EN4` 626 集、`BV19ckyzBEhv` 179 集、`BV1hMkWzVEXW` 5 集、`BV1e7k8zhEpQ` 3 集）接口都只有一个“正片”分区；`-S 1-2 --only-show-info` 都报“无分区合集”，只列 `[P1]1`、`[P2]2`，不建目录。`-S "正片=2"`、`-S 1-3`、`-S LAST` 均按合集序号选；`-S "合集标题=2"` 明确报错并提示改用“正片”或纯序号。
+- 无分区真实落盘：`BV1e7k8zhEpQ -S 1 -tv` 写出 `2026无畏契约源能国际邀请赛/[P1]1 ....mp4` 与同目录 `bbdownt.json`（`kind:"partition"`、`title:"正片"`、`sectionId:10672877`、`sources[0].globalIndex/localIndex=1`），没有 `正片/` 子目录，也没有 `kind:"series"` 清单；同命令重跑提示“已存在, 跳过下载”。把该目录改成旧版 `合集名/正片/` 结构后重跑，日志报“检测到旧版分区目录 … 本次沿用旧结构”，文件跳过、根目录补写系列清单。
+- `ud` 追更无分区合集：只下了 1/3 的目录执行 `ud 合集目录 --only-show-info`，报“分区 正片 发现 2 个新视频”，展开 3 个来源（1 个已有 + 2 个新增），新增项按当前 `globalIndex`/`localIndex` 编号。
 - UGC 真实落盘：`-S "函数=1-3" --json-only` 写出 `高中数学大合集/bbdownt.json`（`kind:"series"`、`source:"ugc"`、`videoCount:3`）与 `函数/bbdownt.json`（3 条 `sources[]`，带 `globalIndex`/`localIndex`）；`-S "函数=1-2" -q 360P` 真实下载成 `函数/[P17]1 ....mp4`、`函数/[P18]2 ....mp4`；`ud 高中数学大合集` 展开 2 个来源并全部"已存在, 跳过下载"。
 - UGC 自动发现：分区清单只记 1 个来源时 `ud 高中数学大合集 --json-only` 报"分区 函数 发现 23 个新视频"，从 `[P18]2` 起按当前序号逐个登记进 `sources[]`；`--danmaku-only` 等独占刷新不触发发现。
 - 父目录：把 PGC 系列目录、UGC 合集目录与普通番剧目录放在同一父目录，`ud .` 展开成 3 个目标（季/分区/普通目录）全部成功。

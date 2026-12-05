@@ -149,7 +149,7 @@ Options:
                                                                默认为: <videoTitle>/[P<pageNumber>]<pageTitle>
                                                                当启用 -S(按系列下载)时默认为: <seriesTitle>/<videoTitle>/[P<pageNumber>]<pageTitle>
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST); 未指定时按输入形态取默认: 一般投稿与 md 整季入口下全集(md 不含 PV), ep/ss 链接或带 ?p=N 的只下接口锁定的那一集
-  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用
+  -S, --select-series <select-series>                          按名称选择系列下要下载的季/电影, 或普通投稿合集里的分区; 逗号分隔, 每项可写 "季名=选集": -S ALL 或 -S "黎明前奏 日配版" 或 -S "黎明前奏 日配版=1-3,U探泰拉=ALL"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S "正片=1-3" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
   -ua, --user-agent <user-agent>                               指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent
@@ -714,20 +714,30 @@ BBDownT ud "D:\Anime" -ns
 
 新季目录名取完整 `title`（与 `-S` 一致），落到 `系列目录/<季标题>/`。整季几十集会真的下载，所以默认不自动做，需要时显式给这个开关；与 `--json-only`/`--danmaku-only`/`--metadata-only`/`--export-metadata`/`--export-metadata-local`/`--apply-metadata` 互斥，也只接受 `ud`。`seasons[]` 为空的旧版 json 会告警跳过（否则等于整系列重下），`source: "ugc"` 的合集目录不参与（它的追更走视频级发现）。`--only-show-info` 与它同给时只列出发现的新季与选集，不建目录、不写 json。
 
-**带分区的普通投稿合集**：`-S` 也认 UGC 合集（`ugc_season`）。输入必须是合集里某个视频的单视频链接（`/video/BV...`），程序从 `view` 接口读出全部分区与视频；合集页链接（`/collection/...`、`/medialist/...`）仍按原来的整列表平铺下载。分区名与 PGC 季名同一套写法，`分区名=1-3` 里的序号是**分区内**的序号，视频内部的分P全下：
+**普通投稿合集（含无分区）**：`-S` 也认 UGC 合集（`ugc_season`）。输入必须是合集里某个视频的单视频链接（`/video/BV...`），程序从 `view` 接口读出全部分区与视频；合集页链接（`/collection/...`、`/medialist/...`）仍按原来的整列表平铺下载。
+
+有多个分区时，分区名与 PGC 季名同一套写法，`分区名=1-3` 里的序号是**分区内**的序号，视频内部的分P全下：
 
 ```
 BBDownT "https://www.bilibili.com/video/BV1NGxxzhEka" -S "函数=1-3"
 BBDownT "https://www.bilibili.com/video/BV1NGxxzhEka" -S ALL
 ```
 
-UGC 模式的文件名由程序固定，不吃 `-M`/`-F` 模板，也忽略全局 `-p`（都会告警）：`合集名/分区名/` 下平铺 `[P全集序号]分区内序号 视频标题.mp4`，多P视频追加 `_P{分P号}_{分P名}`。例如 `[P17]1 函数的概念.mp4` 表示"合集第 17 个、函数分区第 1 个"。序号取自接口顺序，与页面上看到的一致。
+接口只返回一个默认分区（标题为空或“正片”）时，页面上就是“没有分区”。这类合集直接平铺到 `合集名/`，不再套一层 `正片/`，文件名仍是 `[P全集序号]分区内序号 视频标题.mp4`。选集统一用“正片”称呼这个默认分区，也可以直接写序号（纯序号只在无分区合集里解释）：
 
-每个分区目录一份 `bbdownt.json`（`kind: "partition"`），`sources[]` 按 `bvid` 合并该分区下已下载的每个视频，各带 `url`、`title`、`pages[]` 与 `globalIndex`/`localIndex`；顶层 `title` 是分区名，`url` 兼容旧读取写第一个来源。没有分区的合集（只有一个标题为空的 section）会被拒绝并提示改用合集页链接，避免把整份投稿列表误当成分区。
+```
+BBDownT "https://www.bilibili.com/video/BV1hMkWzVEXW" -S "正片=1-3"
+BBDownT "https://www.bilibili.com/video/BV1hMkWzVEXW" -S 1-3
+BBDownT "https://www.bilibili.com/video/BV1hMkWzVEXW" -S ALL
+```
 
-`ud` 命中 `kind: "partition"` 的目录时，把它当作多来源容器：逐个 `sources[]` 追更，文件名按 `globalIndex`/`localIndex` 重建 `[Px]y` 前缀，已下过的视频照常跳过。
+UGC 模式的文件名由程序固定，不吃 `-M`/`-F` 模板，也忽略全局 `-p`（都会告警）。有分区时落到 `合集名/分区名/`；无分区时落到 `合集名/`。多P视频追加 `_P{分P号}_{分P名}`。例如 `[P17]1 函数的概念.mp4` 表示"合集第 17 个、分区第 1 个"；无分区合集里两个序号相同。
 
-分区清单只记已下载过的来源，光靠它发现不了合集后来新增的视频，所以 `ud` 会先用清单里的 bvid 重读一次合集接口，按 `sectionId` 找到本分区，把清单里没有的视频补进本次任务（`--danmaku-only`/`--metadata-only`/`--export-metadata` 不触发这步，只处理已记载的产物）。新增视频按当前接口顺序编号；已有来源的 `globalIndex`/`localIndex` 不重排，它们对应磁盘上已经按老前缀命名的文件。追新视频请直接 `ud 合集目录` 或 `ud 分区目录`，也可以重跑 `-S`（已下的会跳过）。
+每个分区目录一份 `bbdownt.json`（`kind: "partition"`），`sources[]` 按 `bvid` 合并该分区下已下载的每个视频，各带 `url`、`title`、`pages[]` 与 `globalIndex`/`localIndex`；顶层 `title` 是分区名（无分区合集写“正片”），`url` 兼容旧读取写第一个来源。无分区合集只有这一份清单，不再写 `kind: "series"` 的系列清单。旧版本已经下成 `合集名/正片/` 的目录会被识别并沿用，不会为了改成平铺而重下一遍。
+
+`ud` 命中 `kind: "partition"` 的目录时，把它当作多来源容器：逐个 `sources[]` 追更，文件名按 `globalIndex`/`localIndex` 重建 `[Px]y` 前缀，已下过的视频照常跳过。无分区合集的根目录同样是一份 `kind: "partition"` 清单，所以 `ud 合集目录` 也能直接追更。
+
+分区清单只记已下载过的来源，光靠它发现不了合集后来新增的视频，所以 `ud` 会先用清单里的 bvid 重读一次合集接口，按 `sectionId` 找到本分区，把清单里没有的视频补进本次任务（`--danmaku-only`/`--metadata-only`/`--export-metadata` 不触发这步，只处理已记载的产物）。无分区合集的清单可能没有有效的 `sectionId`（写 0），此时按“唯一的默认分区”认。新增视频按当前接口顺序编号；已有来源的 `globalIndex`/`localIndex` 不重排，它们对应磁盘上已经按老前缀命名的文件。追新视频请直接 `ud 合集目录` 或 `ud 分区目录`，也可以重跑 `-S`（已下的会跳过）。
 
 </details>
 

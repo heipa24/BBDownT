@@ -206,19 +206,64 @@ internal static class SeriesBatchDownload
         var (all, picks) = SeriesSelectionParser.Parse(parent.SelectSeries);
         var sections = UgcSeriesSelection.Match(info, all, picks);
         var total = sections.Sum(section => section.Videos.Count);
-        Log($"合集: {seriesTitle} (ugc {info.UgcSeasonId}), 接口共 {info.UgcSections.Count} 个分区, " +
-            $"本次选择 {sections.Count} 个分区 / {total} 个视频");
+        var flat = sections.Count == 1 && sections[0].DirectoryName.Length == 0;
+        if (flat)
+            Log($"无分区合集: {seriesTitle} (ugc {info.UgcSeasonId}), 共 {info.UgcSections[0].Episodes.Count} 个视频, " +
+                $"本次选择 {total} 个");
+        else
+            Log($"合集: {seriesTitle} (ugc {info.UgcSeasonId}), 接口共 {info.UgcSections.Count} 个分区, " +
+                $"本次选择 {sections.Count} 个分区 / {total} 个视频");
 
         var workDir = Path.GetFullPath(Environment.CurrentDirectory);
-        var seriesDir = SeriesOutputPlan.FindExistingSeriesDirectory(workDir, info.UgcSeasonId, seriesTitle, "ugc")
+        string seriesDir;
+        if (flat)
+        {
+            seriesDir = SeriesOutputPlan.FindExistingUgcPartitionDirectory(workDir, info.UgcSeasonId, seriesTitle,
+                            sections[0].Section.SectionId)
                         ?? Path.Combine(workDir, SeriesOutputPlan.Clean(seriesTitle));
+
+            // 旧版本把"正片"当普通分区, 下成了 合集名/正片/。已经下过的内容不重下: 发现旧结构就沿用,
+            // 只把本次选中的视频补进去。全新的合集才平铺到合集根目录。
+            var rootMetadata = BbdowntMetadataReader.TryRead(seriesDir);
+            if (rootMetadata is null
+                || !string.Equals(rootMetadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
+            {
+                var legacyDir = SeriesOutputPlan.FindChildUgcPartitionDirectory(seriesDir, info.UgcSeasonId,
+                    sections[0].Section.SectionId);
+                if (legacyDir is not null || (rootMetadata is not null && SeriesOutputPlan.IsSeriesMetadata(rootMetadata)))
+                {
+                    // 根目录已经是旧系列容器时绝不能把 partition 清单写进去覆盖它;
+                    // 没有 正片/ 子目录就新建一个, 保持旧结构。
+                    sections =
+                    [
+                        sections[0] with
+                        {
+                            Section = info.UgcSections[0],
+                            DirectoryName = legacyDir is not null ? Path.GetFileName(legacyDir) : "正片"
+                        }
+                    ];
+                    flat = false;
+                    LogWarn(legacyDir is not null
+                        ? $"检测到旧版分区目录 {legacyDir}, 本次沿用旧结构; 新合集才会平铺到合集根目录"
+                        : $"检测到旧版系列清单 {seriesDir}, 本次写到 正片/ 子目录; 新合集才会平铺到合集根目录");
+                }
+            }
+        }
+        else
+        {
+            seriesDir = SeriesOutputPlan.FindExistingSeriesDirectory(workDir, info.UgcSeasonId, seriesTitle, "ugc")
+                        ?? Path.Combine(workDir, SeriesOutputPlan.Clean(seriesTitle));
+        }
         Log($"合集目录: {seriesDir}");
 
         if (parent.OnlyShowInfo)
         {
             foreach (var section in sections)
             {
-                Log($"  分区 {section.Section.SectionId} “{section.Section.Title}” {section.Videos.Count} 个视频 -> {section.DirectoryName}");
+                if (flat)
+                    Log($"  无分区, {section.Videos.Count} 个视频 -> {seriesDir}");
+                else
+                    Log($"  分区 {section.Section.SectionId} “{section.Section.Title}” {section.Videos.Count} 个视频 -> {section.DirectoryName}");
                 foreach (var video in section.Videos)
                     Log($"    [P{video.GlobalIndex}]{video.LocalIndex} {video.Episode.Title} " +
                         $"({video.Episode.Bvid}, {video.Episode.PageCount}P)");
@@ -226,17 +271,20 @@ internal static class SeriesBatchDownload
             return;
         }
 
-        try
+        if (!flat)
         {
-            var seasonRefs = info.UgcSections
-                .Select(section => new PgcSeasonRef(section.SectionId, section.Title, 0))
-                .ToList();
-            SeriesMetadata.Initialize(seriesDir, info.UgcSeasonId, seriesTitle, parent.Url,
-                seasonRefs, new Dictionary<long, string>(), "ugc");
-        }
-        catch (Exception ex)
-        {
-            LogWarn($"写系列 bbdownt.json 失败: {ex.Message}; 不影响媒体下载");
+            try
+            {
+                var seasonRefs = info.UgcSections
+                    .Select(section => new PgcSeasonRef(section.SectionId, section.Title, 0))
+                    .ToList();
+                SeriesMetadata.Initialize(seriesDir, info.UgcSeasonId, seriesTitle, parent.Url,
+                    seasonRefs, new Dictionary<long, string>(), "ugc");
+            }
+            catch (Exception ex)
+            {
+                LogWarn($"写系列 bbdownt.json 失败: {ex.Message}; 不影响媒体下载");
+            }
         }
 
         var failed = 0;
@@ -251,10 +299,13 @@ internal static class SeriesBatchDownload
                     await Task.Delay(checked(parent.DelayPerVideo * 1000), CallCancel.Token);
 
                 var section = sections[index];
-                var sectionDir = Path.Combine(seriesDir, section.DirectoryName);
+                var sectionDir = flat ? seriesDir : Path.Combine(seriesDir, section.DirectoryName);
                 Directory.CreateDirectory(sectionDir);
-                Log($"分区 {index + 1}/{sections.Count}: {section.Section.Title} (section {section.Section.SectionId}), " +
-                    $"{section.Videos.Count} 个视频");
+                if (flat)
+                    Log($"平铺合集: {section.Videos.Count} 个视频 -> {seriesDir}");
+                else
+                    Log($"分区 {index + 1}/{sections.Count}: {section.Section.Title} (section {section.Section.SectionId}), " +
+                        $"{section.Videos.Count} 个视频");
 
                 var failedVideos = 0;
                 foreach (var video in section.Videos)
@@ -280,21 +331,30 @@ internal static class SeriesBatchDownload
                 }
 
                 done++;
-                var state = failedVideos == 0 ? SeriesMetadata.StateDone : SeriesMetadata.StateFailed;
-                SeriesMetadata.UpdateSeason(seriesDir, section.Section.SectionId, state, section.DirectoryName,
-                    null, section.Videos.Count);
-                if (failedVideos > 0)
-                    LogWarn($"分区 {section.Section.Title} 有 {failedVideos}/{section.Videos.Count} 个视频失败");
+                if (!flat)
+                {
+                    var state = failedVideos == 0 ? SeriesMetadata.StateDone : SeriesMetadata.StateFailed;
+                    SeriesMetadata.UpdateSeason(seriesDir, section.Section.SectionId, state, section.DirectoryName,
+                        null, section.Videos.Count);
+                    if (failedVideos > 0)
+                        LogWarn($"分区 {section.Section.Title} 有 {failedVideos}/{section.Videos.Count} 个视频失败");
+                }
             }
         }
         catch (OperationCanceledException) when (CallCancel.Token.IsCancellationRequested)
         {
-            Log($"已中断: 完成 {done}/{sections.Count} 个分区; 重跑同一条 -S 命令即从断点继续(已下载的文件会跳过)");
+            Log(flat
+                ? $"已中断: 完成 {done}/{sections.Count} 个合集; 重跑同一条 -S 命令即从断点继续(已下载的文件会跳过)"
+                : $"已中断: 完成 {done}/{sections.Count} 个分区; 重跑同一条 -S 命令即从断点继续(已下载的文件会跳过)");
             throw;
         }
 
-        Log($"合集下载完成: 共 {sections.Count} 个分区 / {total} 个视频, 失败 {failed} 个, " +
-            $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
+        if (flat)
+            Log($"合集下载完成: 共 {total} 个视频, 失败 {failed} 个, " +
+                $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
+        else
+            Log($"合集下载完成: 共 {sections.Count} 个分区 / {total} 个视频, 失败 {failed} 个, " +
+                $"耗时 {BBDownTUtil.FormatTime((int)stopwatch.Elapsed.TotalSeconds)}");
         if (failed > 0)
             throw new InvalidOperationException($"合集下载完成, 其中 {failed}/{total} 个视频失败; 详情见前面的失败记录");
     }

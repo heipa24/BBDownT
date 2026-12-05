@@ -26,7 +26,7 @@ internal static class CommandLineInvoker
     private static readonly Option<string> Aria2cArgs = new(["--aria2c-args"], "调用aria2c的附加参数(默认包含\"-x16 -s16 -j16 --min-split-size=1M\"等, 使用时注意字符串转义)");
     private static readonly Option<bool> MultiThread = new(["--multi-thread", "-mt"], "使用多线程下载(默认开启)");
     private static readonly Option<string> SelectPage = new(["--select-page", "-p"], "选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)");
-    private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 或带分区的普通投稿合集里的分区; 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用");
+    private static readonly Option<string> SelectSeries = new(["--select-series", "-S"], "按名称选择系列下要下载的季/电影, 或普通投稿合集里的分区; 逗号分隔, 每项可写 \"季名=选集\": -S ALL 或 -S \"黎明前奏 日配版\" 或 -S \"黎明前奏 日配版=1-3,U探泰拉=ALL\"; PGC 季名可写系列菜单短名或完整作品名, UGC 写分区名且序号按分区内计; 无分区的 UGC 合集(接口只有一个默认分区)平铺到合集目录, 用 -S \"正片=1-3\" 或直接 -S 1-3/-S LAST; 纯序号只在无分区合集里解释; 未写 =选集时下载整季/整个分区; 与 -p/--select-page 互斥(选集写进 -S), 可与 --interactive、--select-video/--select-audio/--select-subtitle 同用");
     // 选轨参数只服务于图形参数助手(网页里选好的轨道要能交给子进程), 因而不进 --help。
     // 取值是 P号:序号, 同一种选择多条用分号分隔; 给了就不再进 -ia 的逐项提问。
     private static readonly Option<string> SelectVideo = new(["--select-video"], $"按分P指定视频流序号({TrackSelection.VideoFormat}), 多条用分号分隔; 图形参数助手使用")

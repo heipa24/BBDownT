@@ -26,9 +26,14 @@ internal static class UgcAdditions
     {
         if (!string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase))
             return [];
-        if (metadata.SectionId <= 0 || sections.Count == 0) return [];
+        if (sections.Count == 0) return [];
 
-        var section = sections.FirstOrDefault(item => item.SectionId == metadata.SectionId);
+        // 平铺的无分区合集没有可依赖的分区 id: 旧清单可能写 0, 按"唯一的默认分区"认。
+        var section = metadata.SectionId > 0
+            ? sections.FirstOrDefault(item => item.SectionId == metadata.SectionId)
+            : sections.Count == 1 && UgcSeriesSelection.IsDefaultSection(sections[0])
+                ? sections[0]
+                : null;
         if (section is null) return [];
 
         var known = metadata.Sources?
@@ -43,7 +48,7 @@ internal static class UgcAdditions
             for (var i = 0; i < current.Episodes.Count; i++)
             {
                 global++;
-                if (current.SectionId != metadata.SectionId) continue;
+                if (current.SectionId != section.SectionId) continue;
                 var episode = current.Episodes[i];
                 if (known.Contains(episode.Bvid)) continue;
                 added.Add(new BbdowntSource(episode.Bvid,

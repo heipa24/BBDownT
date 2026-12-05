@@ -96,6 +96,33 @@ public class UgcAdditionsTests
     }
 
     [Fact]
+    public void Discover_FlatSectionZeroId_UsesDefaultSection()
+    {
+        var sections = new[] { Section(0, "正片", Episode("BV1"), Episode("BV2")) };
+        var metadata = Metadata(0, Source("BV1", 1, 1));
+
+        var added = UgcAdditions.Discover(metadata, sections);
+
+        var video = Assert.Single(added);
+        Assert.Equal("BV2", video.Bvid);
+        Assert.Equal(2, video.GlobalIndex);
+        Assert.Equal(2, video.LocalIndex);
+    }
+
+    [Fact]
+    public void Discover_ZeroIdWithMultipleSections_ReturnsEmpty()
+    {
+        var sections = new[]
+        {
+            Section(10, "函数", Episode("BV1")),
+            Section(20, "导数", Episode("BV2"))
+        };
+        var metadata = Metadata(0, Source("BV1", 1, 1));
+
+        Assert.Empty(UgcAdditions.Discover(metadata, sections));
+    }
+
+    [Fact]
     public void Discover_EmptySources_ReturnsAllEpisodes()
     {
         var sections = new[] { Section(10, "函数", Episode("BV1"), Episode("BV2")) };

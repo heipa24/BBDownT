@@ -114,6 +114,50 @@ internal static class SeriesOutputPlan
     internal static bool IsSeriesMetadata(BbdowntMetadata metadata) =>
         string.Equals(metadata.Kind, SeriesMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsPartitionMetadata(BbdowntMetadata metadata) =>
+        string.Equals(metadata.Kind, PartitionMetadata.KindValue, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 找已经平铺下载过的无分区 UGC 合集目录。只认工作目录的直接子目录 + kind="partition":
+    /// 合集根目录自己就是分区目录, 不可能是 series 容器。系列 id 优先, 旧清单没有 id 时退回合集名。
+    /// </summary>
+    internal static string? FindExistingUgcPartitionDirectory(string workDir, long seriesId, string seriesTitle,
+        long sectionId)
+    {
+        if (!Directory.Exists(workDir)) return null;
+
+        foreach (var dir in Directory.EnumerateDirectories(workDir))
+        {
+            var metadata = BbdowntMetadataReader.TryRead(dir);
+            if (metadata is null || !IsPartitionMetadata(metadata)) continue;
+            if (sectionId > 0 && metadata.SectionId > 0 && metadata.SectionId != sectionId) continue;
+            if (seriesId > 0 && metadata.SeriesId == seriesId) return dir;
+            if (seriesId > 0 && metadata.SeriesId == 0
+                && string.Equals(metadata.SeriesTitle?.Trim(), seriesTitle.Trim(), StringComparison.OrdinalIgnoreCase))
+                return dir;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 找旧版 合集名/正片/ 这种被当成普通分区下过的目录。只在合集根目录不是分区目录时调用,
+    /// 用于升级后沿用旧结构, 避免把已经下过的正片重下一遍。
+    /// </summary>
+    internal static string? FindChildUgcPartitionDirectory(string parent, long seriesId, long sectionId)
+    {
+        if (!Directory.Exists(parent)) return null;
+
+        foreach (var dir in Directory.EnumerateDirectories(parent))
+        {
+            var metadata = BbdowntMetadataReader.TryRead(dir);
+            if (metadata is null || !IsPartitionMetadata(metadata)) continue;
+            if (seriesId > 0 && metadata.SeriesId > 0 && metadata.SeriesId != seriesId) continue;
+            if (sectionId > 0 && metadata.SectionId > 0 && metadata.SectionId != sectionId) continue;
+            return dir;
+        }
+        return null;
+    }
+
     /// <summary>
     /// 模板没写 &lt;seriesTitle&gt; 时的系列容器兜底: 工作目录下还没有这个系列的目录, 就新建
     /// &lt;seriesTitle&gt;/, 并把此前平铺在这一层的同系列季目录挪进去。
