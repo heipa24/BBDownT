@@ -9,15 +9,21 @@ public class SubtitleUrlResolverTests
     private const string OtherEncoding = "S%13%1BP.%1D%28%29X%2CR%5Ej%1F%25w%0E%02H%5EHO4%14%7B4%08K%40%3C%7B%00M%0B%0A%1AM%1A%19%0BI%2A2%14%3C%7DZ%1E%17KHG0%1B~FC%5B%17D%08%08BP%0FyM%5B_p%1EP%06%5C%0A%5ET_%5D%0B%5EqpI%3Fc%40%11%5D%16%12";
     internal const string CdnUrl = "https://aisubtitle.hdslb.com/bfs/subtitle/4e9242fb1b6317ac2807c23610d5f7661bc261f1.json";
 
+    // AI 字幕走同一套地址混淆，解码后落在 /bfs/ai_subtitle/prod/ 而不是 /bfs/subtitle/。
+    internal const string AiEncodedPath = "%01%1B%5C=_%04%12%12%049f%2F%07H%08)~%16$5%0D.%0B%0AL%03,%01%1A%00M:%1Ce%00%0F%1FF%03%003%1A6%17%0A%25U%14%16Q%16,I%16o%13%13Q%0FEo%17%19T%07XT%1BD$%04lS@%14)PZZXR%0DY%0FtCH%7DC%1BAHW8%17%5C*T%19%06";
+    internal const string AiCdnUrl = "https://aisubtitle.hdslb.com/bfs/ai_subtitle/prod/4e9242fb1b6317ac2807c23610d5f7661bc261f1.json";
+    private const string EmptyAiPath = "%01%1B%5C=_%04%12%12%049f%2F%07H%08)~%16$5%0D.%0B%0AL%03,%01%1A%00M:%1Ce%00%0F%1FF%03%003%1A6%17%0A%25U%14%16Q";
+
     [Theory]
-    [InlineData(EncodedPath)]
-    [InlineData(OtherEncoding)]
-    public void Normalize_DecodesBothKnownFormatsAndPreservesSignedQuery(string path)
+    [InlineData(EncodedPath, CdnUrl)]
+    [InlineData(OtherEncoding, CdnUrl)]
+    [InlineData(AiEncodedPath, AiCdnUrl)]
+    public void Normalize_DecodesKnownFormatsAndPreservesSignedQuery(string path, string expectedUrl)
     {
         const string query = "?auth_key=test-123&signature=a%2Bb%2Fc%3D&empty=";
         var result = SubtitleUrlResolver.Normalize("//subtitle.bilibili.com/" + path + query);
 
-        Assert.Equal(CdnUrl + query, result);
+        Assert.Equal(expectedUrl + query, result);
         Assert.Equal(result, SubtitleUrlResolver.Normalize(result));
     }
 
@@ -44,6 +50,7 @@ public class SubtitleUrlResolverTests
     [InlineData("unknown-encoding")]
     [InlineData("%GG")]
     [InlineData("%01%1B%5C")]
+    [InlineData(EmptyAiPath)]
     public void Normalize_RejectsUnsupportedOrTruncatedEncoding(string path)
     {
         Assert.Throws<FormatException>(() => SubtitleUrlResolver.Normalize("https://subtitle.bilibili.com/" + path));

@@ -12,6 +12,10 @@ internal static class SubtitleUrlResolver
         ("""Bn"q~|albg@]Go~ACgyDvKnd+)_D}^&J?""", """Cu~L!xs~f^&r@'vh=q]q{eeng*sEg^kp#Jbilibili""")
     ];
 
+    // 人工字幕与 AI 字幕共用同一套地址混淆，解码后的 CDN 路径不同:
+    // 人工字幕在 /bfs/subtitle/ 下，AI 字幕在 /bfs/ai_subtitle/prod/ 下。
+    private static readonly string[] AllowedPathPrefixes = ["/bfs/subtitle/", "/bfs/ai_subtitle/"];
+
     internal static string Normalize(string url)
     {
         url = url.Trim();
@@ -40,8 +44,7 @@ internal static class SubtitleUrlResolver
             if (!plain.StartsWith(prefix, StringComparison.Ordinal)) continue;
 
             string path = plain[prefix.Length..];
-            if (!path.StartsWith("/bfs/subtitle/", StringComparison.Ordinal)
-                || path.Length == "/bfs/subtitle/".Length
+            if (!IsAllowedSubtitlePath(path)
                 || path.Any(char.IsControl)
                 || path.IndexOfAny(['?', '#', '\\']) >= 0
                 || path.Split('/').Any(segment => segment is "." or ".."))
@@ -51,5 +54,16 @@ internal static class SubtitleUrlResolver
         }
 
         throw new FormatException("暂不支持此字幕地址编码，请更新程序后重试");
+    }
+
+    private static bool IsAllowedSubtitlePath(string path)
+    {
+        foreach (string prefix in AllowedPathPrefixes)
+        {
+            if (path.StartsWith(prefix, StringComparison.Ordinal) && path.Length > prefix.Length)
+                return true;
+        }
+
+        return false;
     }
 }
