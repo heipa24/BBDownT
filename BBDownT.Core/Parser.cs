@@ -101,8 +101,8 @@ public static partial class Parser
             api = prefix + (bangumi ? apiBuilder.ToString() : WbiSign(apiBuilder.ToString()));
         }
 
-        //课程接口
-        if (cheese) api = api.Replace("/pgc/", "/pugv/");
+        //课程接口: pugv 只有非 v2 的 web playurl（/pugv/player/web/v2/playurl 实测 404）
+        if (cheese) api = api.Replace("/pgc/player/web/v2/", "/pugv/player/web/").Replace("/pgc/", "/pugv/");
 
         //Console.WriteLine(api);
         var fetch = fetchWeb ?? (url => GetWebSourceAsync(url));
