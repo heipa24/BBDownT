@@ -642,6 +642,43 @@ partial class Program
         return match.Success;
     }
 
+    /// <summary>
+    /// 从失败接口的 URL 判定内容类型和 id：ep_id/season_id/media_id 参数名直接说明语义，
+    /// 不依赖用户输入形态（b23.tv 短链、av 号等看不出指向番剧还是稿件）。
+    /// 判不出来时返回空 kind，由调用方退回按输入推断。
+    /// </summary>
+    internal static (string Kind, string Id) ClassifyFailureApi(string? api)
+    {
+        if (string.IsNullOrEmpty(api))
+        {
+            return ("", "");
+        }
+
+        if (api.Contains("pugv/view/web/season", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("cheese", "");
+        }
+
+        if (api.Contains("/pgc/review/user", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("md", GetQueryString("media_id", api));
+        }
+
+        if (api.Contains("/pgc/view/web/season", StringComparison.OrdinalIgnoreCase)
+            || api.Contains("ogv/view/app/season", StringComparison.OrdinalIgnoreCase))
+        {
+            string epId = GetQueryString("ep_id", api);
+            if (!string.IsNullOrEmpty(epId))
+            {
+                return ("ep", epId);
+            }
+
+            return ("ss", GetQueryString("season_id", api));
+        }
+
+        return ("", "");
+    }
+
     private const string PgcPageUserAgent = "Mozilla/5.0";
 
     private static async Task<bool?> TryIsAreaLimitedAsync(string kind, string id)
@@ -649,8 +686,8 @@ partial class Program
         try
         {
             string pageUrl = $"https://www.bilibili.com/bangumi/play/{kind}{id}";
-            // 播放页对带浏览器指纹头的请求会返回 Next.js 版本，里面没有 AreaLimitPanel；
-            // 这里用最小请求头拿服务端直出的 playurlSSRData。
+            // 用最小请求头拿服务端直出的 playurlSSRData（实测最小 UA 与完整浏览器 UA
+            // 都能返回含 AreaLimitPanel 的 SSR 页面，这里保持最小头以减少指纹依赖）。
             using var request = new HttpRequestMessage(HttpMethod.Get, pageUrl);
             request.Headers.TryAddWithoutValidation("User-Agent", PgcPageUserAgent);
             request.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com/");
@@ -659,7 +696,8 @@ partial class Program
             using var response = await HTTPUtil.AppHttpClient.SendAsync(request, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                // 播放页 404: 不是地区限制，按不存在/下架处理。
+                // 实测不存在的 ep 播放页返回 200 的“出错啦”错误页（无 AreaLimitPanel），
+                // 自然落到 IsAreaLimited=false；404 保留为防御分支，同样按不存在/下架处理。
                 return false;
             }
             response.EnsureSuccessStatusCode();
@@ -701,32 +739,44 @@ partial class Program
         };
     }
 
-    private static async Task<string> DescribeInputFailureAsync(string input, BilibiliApiException e)
+    internal static async Task<string> DescribeInputFailureAsync(string input, BilibiliApiException e)
     {
-        string kind = DetectInputKind(input);
-        bool? areaLimited = null;
-        if (e.Code == -404)
+        // 优先按失败接口的参数判定类型和 id：b23.tv 短链、av 号等输入形态判断不出指向，
+        // 接口语义才是可靠的。判不出来再退回按输入推断。
+        var (kind, id) = ClassifyFailureApi(e.Api);
+        if (kind == "")
         {
-            if (kind == "ss" && TryExtractPgcId(input, "ss", out string ssId))
-            {
-                areaLimited = await TryIsAreaLimitedAsync("ss", ssId);
-            }
-            else if (kind == "ep" && TryExtractPgcId(input, "ep", out string epId))
-            {
-                areaLimited = await TryIsAreaLimitedAsync("ep", epId);
-            }
+            kind = DetectInputKind(input);
+            TryExtractPgcId(input, kind, out id);
         }
+
+        bool? areaLimited = null;
+        if (e.Code == -404 && (kind == "ss" || kind == "ep") && !string.IsNullOrEmpty(id))
+        {
+            areaLimited = await TryIsAreaLimitedAsync(kind, id);
+        }
+
         return DescribeBilibiliFailure(e.Code, e.ServerMessage, kind, areaLimited);
     }
 
     private static async Task<string> DescribeFetcherFailureAsync(string aidOri, BilibiliApiException e)
     {
-        string kind = aidOri.StartsWith("cheese:") ? "cheese" : aidOri.StartsWith("ep:") ? "ep" : "ugc";
-        bool? areaLimited = null;
-        if (e.Code == -404 && kind == "ep" && TryExtractPgcId(aidOri, "ep", out string epId))
+        var (kind, id) = ClassifyFailureApi(e.Api);
+        if (kind == "")
         {
-            areaLimited = await TryIsAreaLimitedAsync("ep", epId);
+            kind = aidOri.StartsWith("cheese:") ? "cheese" : aidOri.StartsWith("ep:") ? "ep" : "ugc";
+            if (kind == "ep" && TryExtractPgcId(aidOri, "ep", out string epId))
+            {
+                id = epId;
+            }
         }
+
+        bool? areaLimited = null;
+        if (e.Code == -404 && kind == "ep" && !string.IsNullOrEmpty(id))
+        {
+            areaLimited = await TryIsAreaLimitedAsync("ep", id);
+        }
+
         return DescribeBilibiliFailure(e.Code, e.ServerMessage, kind, areaLimited);
     }
 
@@ -757,7 +807,8 @@ partial class Program
         }
         catch (BilibiliApiException e)
         {
-            throw new Exception(await DescribeInputFailureAsync(input, e));
+            // 保留原始异常，调试时能看到真实的 code、服务端 message 和失败接口。
+            throw new Exception(await DescribeInputFailureAsync(input, e), e);
         }
         Log($"获取aid结束: {aidOri}");
         ClearRecentDebugLines();
@@ -782,7 +833,7 @@ partial class Program
         }
         catch (BilibiliApiException e)
         {
-            throw new Exception(await DescribeFetcherFailureAsync(aidOri, e));
+            throw new Exception(await DescribeFetcherFailureAsync(aidOri, e), e);
         }
         ClearRecentDebugLines();
 

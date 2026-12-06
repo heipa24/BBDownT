@@ -149,4 +149,37 @@ public class BilibiliApiErrorTests
         Assert.True(Program.TryExtractPgcId("https://www.bilibili.com/bangumi/play/ss38433?x=1", "ss", out string ssId));
         Assert.Equal("38433", ssId);
     }
+
+    [Theory]
+    [InlineData("https://api.bilibili.com/pgc/view/web/season?ep_id=422369", "ep", "422369")]
+    [InlineData("https://api.bilibili.com/pgc/view/web/season?season_id=38433", "ss", "38433")]
+    [InlineData("https://api.bilibili.com/pugv/view/web/season?season_id=123", "cheese", "")]
+    [InlineData("https://api.bilibili.com/pgc/review/user?media_id=28235083", "md", "28235083")]
+    [InlineData("https://api.bilibili.tv/intl/gateway/v2/ogv/view/app/season?ep_id=30&platform=android", "ep", "30")]
+    [InlineData("https://api.bilibili.com/x/web-interface/view?aid=2", "", "")]
+    [InlineData("", "", "")]
+    public void ClassifyFailureApi_ReadsKindAndIdFromFailedApi(string api, string expectedKind, string expectedId)
+    {
+        var (kind, id) = Program.ClassifyFailureApi(api);
+
+        Assert.Equal(expectedKind, kind);
+        Assert.Equal(expectedId, id);
+    }
+
+    [Fact]
+    public async Task DescribeInputFailure_ClassifiesByFailedApiNotInputForm()
+    {
+        // b23.tv 短链在输入形态上是 ugc，但失败接口是番剧 season 接口，
+        // 语义必须来自接口而不是输入，否则短链指向的番剧会报“稿件不存在”。
+        var bangumi = new BilibiliApiException("番剧信息获取失败", 62002, "稿件不可见",
+            "https://api.bilibili.com/pgc/view/web/season?season_id=38433");
+        string bangumiMessage = await Program.DescribeInputFailureAsync("https://b23.tv/xyz", bangumi);
+        Assert.Contains("内容不可见", bangumiMessage);
+
+        // 接口判不出时退回按输入推断：BV 号仍是稿件语义。
+        var ugc = new BilibiliApiException("稿件信息获取失败", 62002, "稿件不可见",
+            "https://api.bilibili.com/x/web-interface/view?aid=2");
+        string ugcMessage = await Program.DescribeInputFailureAsync("BV1GJ411x7h7", ugc);
+        Assert.Contains("稿件不可见", ugcMessage);
+    }
 }
