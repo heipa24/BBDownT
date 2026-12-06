@@ -9,6 +9,23 @@ namespace BBDownT.Tests;
 public class OptionBehaviorTests
 {
     [Fact]
+    public void CookieTrust_IncludesOfficialTvHostButNotCustomOnes()
+    {
+        string original = Config.COOKIE;
+        try
+        {
+            Config.COOKIE = "SESSDATA=user";
+            // TV 接口主机必须在白名单里, 否则 tvApi 请求不带 Cookie, 清晰度被降级
+            Assert.True(BBDownT.Core.Util.HTTPUtil.ShouldSendCookie("https://api.snm0516.aisee.tv/x/tv/playurl?cid=1"));
+            Assert.False(BBDownT.Core.Util.HTTPUtil.ShouldSendCookie("https://tv.example.test/x/tv/playurl?cid=1"));
+        }
+        finally
+        {
+            Config.COOKIE = original;
+        }
+    }
+
+    [Fact]
     public void AudioAndVideoOnly_KeepBothStreamsAndEnableSkipMux()
     {
         var option = new MyOption { AudioOnly = true, VideoOnly = true };

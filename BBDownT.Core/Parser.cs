@@ -79,7 +79,10 @@ public static partial class Parser
             if (Config.TOKEN != "") apiBuilder.Append($"access_key={Config.TOKEN}&");
             apiBuilder.Append($"appkey=4409e2ce8ffd12b8&build=106500&cid={cid}&device=android");
             if (bangumi) apiBuilder.Append($"&ep_id={epId}&expire=0");
-            apiBuilder.Append($"&fnval=4048&fnver=0&fourk=1&mid=0&mobi_app=android_tv_yst");
+            apiBuilder.Append("&fnval=4048&fnver=0&fourk=1");
+            // 番剧走 playurltv 不需要投影流标记; 普通稿件不带 is_proj 时竖屏视频最高只有 480P
+            if (!bangumi) apiBuilder.Append("&is_proj=1");
+            apiBuilder.Append("&mid=0&mobi_app=android_tv_yst");
             apiBuilder.Append($"&object_id={aid}&platform=android&playurl_type=1&qn={qn}&ts={GetTimeStamp(true)}");
             api = $"{prefix}{apiBuilder}&sign={GetSign(apiBuilder.ToString(), false)}";
         }

@@ -31,7 +31,9 @@ public static class Config
         "bilivideo.com",
         "bilivideo.cn",
         "hdslb.com",
-        "biliapi.net"
+        "biliapi.net",
+        // TV 接口官方主机, 不在白名单里会让 tvApi 请求丢掉 Cookie(登录态与大会员身份)
+        "api.snm0516.aisee.tv"
     ];
 
     public static readonly Dictionary<string, string> qualitys = new() {
