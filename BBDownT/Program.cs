@@ -696,13 +696,15 @@ partial class Program
             using var response = await HTTPUtil.AppHttpClient.SendAsync(request, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                // 实测不存在的 ep 播放页返回 200 的“出错啦”错误页（无 AreaLimitPanel），
-                // 自然落到 IsAreaLimited=false；404 保留为防御分支，同样按不存在/下架处理。
+                // 实测不存在的 ep 播放页返回 200 的“出错啦”错误页，404 只是防御分支，
+                // 两者都按“确认不是地区限制”处理。
                 return false;
             }
             response.EnsureSuccessStatusCode();
             string html = await response.Content.ReadAsStringAsync(timeout.Token);
-            return PgcPlayPageInspector.IsAreaLimited(html);
+            // 三态: 命中 AreaLimitPanel 为 true；正常页/出错页为 false；
+            // 空壳页(playurlSSRData = undefined)为 null，交给上层用兜底文案。
+            return PgcPlayPageInspector.DetectAreaLimit(html);
         }
         catch (OperationCanceledException) when (!CallCancel.Token.IsCancellationRequested)
         {
@@ -731,8 +733,9 @@ partial class Program
             (62012, _) => "该内容仅 UP 主可见，请使用 UP 主账号登录后重试。",
             (-404, "ep") when areaLimited == true => "当前地区不可用：该番剧/电影仅限其他地区播放。",
             (-404, "ss") when areaLimited == true => "当前地区不可用：该番剧/电影仅限其他地区播放。",
-            (-404, "ep") when areaLimited == false => "番剧/电影不存在或已下架。",
-            (-404, "ss") when areaLimited == false => "番剧/电影不存在或已下架。",
+            // 实测未开播的 ep（时间表里已排期、尚未建集）与不存在同形：接口 -404、播放页为“出错啦”。
+            (-404, "ep") when areaLimited == false => "番剧/电影不存在、尚未开播或已下架。",
+            (-404, "ss") when areaLimited == false => "番剧/电影不存在、尚未开播或已下架。",
             (-404, "ep") => "番剧/电影不存在或当前地区不可用。",
             (-404, "ss") => "番剧/电影不存在或当前地区不可用。",
             (-404, "cheese") => "课程不存在或已下架。",

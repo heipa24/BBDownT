@@ -120,13 +120,22 @@ public class BilibiliApiErrorTests
     }
 
     [Theory]
-    [InlineData("""{"plugins":[{"name":"AreaLimitPanel","config":{"is_block":true}}]}""", true)]
-    [InlineData("""{"plugins":[{"name":"AreaLimitPanel","config":{"is_block":false}}]}""", false)]
-    [InlineData("""<html><body>not a play page</body></html>""", false)]
+    // 命中 AreaLimitPanel(is_block=true)：确认地区限制
+    [InlineData("""{"plugins":[{"name":"AreaLimitPanel","config":{"is_block":true}}]} playurlSSRData = {"status":200}""", true)]
     [InlineData("""{"plugins":[{"name":"AreaLimitPanel","config":{"foo":1,"is_block":true}}]}""", true)]
-    public void PgcPlayPageInspector_DetectsOnlyBlockedAreaPanel(string html, bool expected)
+    // 正常页：服务端渲染了真实播放数据
+    [InlineData("""<script>playurlSSRData = {"status":200,"data":{"code":0}}</script>""", false)]
+    // is_block=false 且页面正常
+    [InlineData("""{"plugins":[{"name":"AreaLimitPanel","config":{"is_block":false}}]} playurlSSRData = {"status":200}""", false)]
+    // 出错页：不存在的 ss/ep 实测返回 200 的“出错啦”
+    [InlineData("""<html><head><title>出错啦! - bilibili.com</title></head></html>""", false)]
+    // 空壳页：video-page-v2 灰度返回 playurlSSRData = undefined，无法判断
+    [InlineData("""<script>playurlSSRData = undefined</script>""", null)]
+    [InlineData("""<html><body>not a play page</body></html>""", null)]
+    [InlineData("", null)]
+    public void PgcPlayPageInspector_ReturnsTriState(string html, bool? expected)
     {
-        Assert.Equal(expected, PgcPlayPageInspector.IsAreaLimited(html));
+        Assert.Equal(expected, PgcPlayPageInspector.DetectAreaLimit(html));
     }
 
     [Fact]
@@ -137,6 +146,7 @@ public class BilibiliApiErrorTests
         Assert.Contains("审核", Program.DescribeBilibiliFailure(62004, "稿件审核中", "ugc"));
         Assert.Contains("地区", Program.DescribeBilibiliFailure(-404, "啥都木有", "ep", true));
         Assert.Contains("不存在", Program.DescribeBilibiliFailure(-404, "啥都木有", "ep", false));
+        Assert.Contains("尚未开播", Program.DescribeBilibiliFailure(-404, "啥都木有", "ep", false));
         Assert.Contains("课程", Program.DescribeBilibiliFailure(-404, "啥都木有", "cheese"));
         Assert.Contains("媒体", Program.DescribeBilibiliFailure(-404, "啥都木有", "md"));
         Assert.Contains("请求错误", Program.DescribeBilibiliFailure(-400, "请求错误", "ugc"));
