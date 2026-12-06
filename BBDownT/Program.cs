@@ -4,6 +4,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
@@ -608,6 +609,127 @@ partial class Program
         return uri.Host.Trim('.');
     }
 
+    internal static string DetectInputKind(string input)
+    {
+        if (input.Contains("/cheese/", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("cheese/", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("cheese:", StringComparison.OrdinalIgnoreCase))
+        {
+            return "cheese";
+        }
+        if (input.Contains("/ss", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("ss", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ss";
+        }
+        if (input.Contains("/md", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("md", StringComparison.OrdinalIgnoreCase))
+        {
+            return "md";
+        }
+        if (input.Contains("/ep", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("ep", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ep";
+        }
+        return "ugc";
+    }
+
+    internal static bool TryExtractPgcId(string input, string prefix, out string id)
+    {
+        var match = Regex.Match(input, prefix + @"[:/]?(\d+)", RegexOptions.IgnoreCase);
+        id = match.Success ? match.Groups[1].Value : "";
+        return match.Success;
+    }
+
+    private const string PgcPageUserAgent = "Mozilla/5.0";
+
+    private static async Task<bool?> TryIsAreaLimitedAsync(string kind, string id)
+    {
+        try
+        {
+            string pageUrl = $"https://www.bilibili.com/bangumi/play/{kind}{id}";
+            // 播放页对带浏览器指纹头的请求会返回 Next.js 版本，里面没有 AreaLimitPanel；
+            // 这里用最小请求头拿服务端直出的 playurlSSRData。
+            using var request = new HttpRequestMessage(HttpMethod.Get, pageUrl);
+            request.Headers.TryAddWithoutValidation("User-Agent", PgcPageUserAgent);
+            request.Headers.TryAddWithoutValidation("Referer", "https://www.bilibili.com/");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(CallCancel.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await HTTPUtil.AppHttpClient.SendAsync(request, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // 播放页 404: 不是地区限制，按不存在/下架处理。
+                return false;
+            }
+            response.EnsureSuccessStatusCode();
+            string html = await response.Content.ReadAsStringAsync(timeout.Token);
+            return PgcPlayPageInspector.IsAreaLimited(html);
+        }
+        catch (OperationCanceledException) when (!CallCancel.Token.IsCancellationRequested)
+        {
+            // 页面探测超时，交给上层用“不存在或当前地区不可用”的兜底文案。
+            return null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // 页面探测只是补充说明，不能因为它失败把真正的业务错误盖掉。
+            return null;
+        }
+    }
+
+    internal static string DescribeBilibiliFailure(int code, string serverMessage, string kind, bool? areaLimited = null)
+    {
+        string detail = string.IsNullOrWhiteSpace(serverMessage) ? "(无消息)" : serverMessage.Trim();
+        return (code, kind) switch
+        {
+            (62002, "ugc") => "稿件不可见：可能已删除、锁定，或仅 UP 主可见。",
+            (62002, _) => "内容不可见：可能已下架或仅 UP 主可见。",
+            (62012, "ugc") => "该稿件仅 UP 主可见，请使用 UP 主账号登录后重试。",
+            (62012, _) => "该内容仅 UP 主可见，请使用 UP 主账号登录后重试。",
+            (-404, "ep") when areaLimited == true => "当前地区不可用：该番剧/电影仅限其他地区播放。",
+            (-404, "ss") when areaLimited == true => "当前地区不可用：该番剧/电影仅限其他地区播放。",
+            (-404, "ep") when areaLimited == false => "番剧/电影不存在或已下架。",
+            (-404, "ss") when areaLimited == false => "番剧/电影不存在或已下架。",
+            (-404, "ep") => "番剧/电影不存在或当前地区不可用。",
+            (-404, "ss") => "番剧/电影不存在或当前地区不可用。",
+            (-404, "cheese") => "课程不存在或已下架。",
+            (-404, "md") => "媒体不存在或已下架。",
+            (-404, _) => "稿件不存在或已下架。",
+            (10003003, _) => "国际版接口当前地区无法访问，请去掉 --use-intl-api 后重试。",
+            _ => $"B站接口返回错误 {code}: {detail}"
+        };
+    }
+
+    private static async Task<string> DescribeInputFailureAsync(string input, BilibiliApiException e)
+    {
+        string kind = DetectInputKind(input);
+        bool? areaLimited = null;
+        if (e.Code == -404)
+        {
+            if (kind == "ss" && TryExtractPgcId(input, "ss", out string ssId))
+            {
+                areaLimited = await TryIsAreaLimitedAsync("ss", ssId);
+            }
+            else if (kind == "ep" && TryExtractPgcId(input, "ep", out string epId))
+            {
+                areaLimited = await TryIsAreaLimitedAsync("ep", epId);
+            }
+        }
+        return DescribeBilibiliFailure(e.Code, e.ServerMessage, kind, areaLimited);
+    }
+
+    private static async Task<string> DescribeFetcherFailureAsync(string aidOri, BilibiliApiException e)
+    {
+        string kind = aidOri.StartsWith("cheese:") ? "cheese" : aidOri.StartsWith("ep:") ? "ep" : "ugc";
+        bool? areaLimited = null;
+        if (e.Code == -404 && kind == "ep" && TryExtractPgcId(aidOri, "ep", out string epId))
+        {
+            areaLimited = await TryIsAreaLimitedAsync("ep", epId);
+        }
+        return DescribeBilibiliFailure(e.Code, e.ServerMessage, kind, areaLimited);
+    }
+
     public static async Task<(string fetchedAid, VInfo vInfo, string apiType)> GetVideoInfoAsync(MyOption myOption, string aidOri, string input)
     {
         // 加载认证信息
@@ -629,7 +751,14 @@ partial class Program
         }
 
         Log("获取aid...");
-        aidOri = await GetAvIdAsync(input);
+        try
+        {
+            aidOri = await GetAvIdAsync(input);
+        }
+        catch (BilibiliApiException e)
+        {
+            throw new Exception(await DescribeInputFailureAsync(input, e));
+        }
         Log($"获取aid结束: {aidOri}");
         ClearRecentDebugLines();
 
@@ -645,30 +774,15 @@ partial class Program
         // md 链接指向整季, 除正片外还要解析全部番外 section
         bool seasonMode = aidOri.StartsWith("ep:") && IsBangumiMdSource(input);
 
-        // 只输入 EP/SS 时优先按番剧查找，如果找不到则尝试按课程查找
+        // EP/SS 只按番剧查找；课程必须由用户显式给出 cheese: 或 /cheese/ 链接。
+        // PGC 的 ep id 与课程 ep id 不是同一命名空间，不能再用 "查不到就试课程" 猜。
         try
         {
             vInfo = seasonMode ? await fetcher.FetchSeasonAsync(aidOri) : await fetcher.FetchAsync(aidOri);
         }
-        catch (KeyNotFoundException e)
+        catch (BilibiliApiException e)
         {
-            if (e.Message != "Arg_KeyNotFound") throw; // 错误消息不符合预期，抛出异常
-            if (aidOri.StartsWith("cheese:")) throw; // 已经按课程查找过，不再重复尝试
-            if (seasonMode) throw; // md 输入已确认媒体存在, 信息接口失败时按课程重试没有意义
-
-            LogWarn("未找到此 EP/SS 对应番剧信息, 正在尝试按课程查找。");
-
-            aidOri = aidOri.Replace("ep", "cheese");
-            Log("新的 aid: " + aidOri);
-
-            if (string.IsNullOrEmpty(aidOri))
-            {
-                throw new Exception("输入有误");
-            }
-
-            Log("获取视频信息...");
-            fetcher = FetcherFactory.CreateFetcher(aidOri, myOption.UseIntlApi);
-            vInfo = await fetcher.FetchAsync(aidOri);
+            throw new Exception(await DescribeFetcherFailureAsync(aidOri, e));
         }
         ClearRecentDebugLines();
 

@@ -1,4 +1,5 @@
 using BBDownT.Core.Entity;
+using BBDownT.Core.Util;
 using System.Text.Json;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Util.HTTPUtil;
@@ -23,7 +24,12 @@ public class BangumiInfoFetcher : IFetcher
         string api = $"https://{Config.EPHOST}/pgc/view/web/season?ep_id={id}";
         string json = await fetch(api);
         using var infoJson = JsonDocument.Parse(json);
-        var result = infoJson.RootElement.GetProperty("result");
+        var root = infoJson.RootElement;
+        BilibiliApiException.ThrowIfError(root, "番剧信息获取失败", api);
+        if (!root.TryGetProperty("result", out var result) || result.ValueKind == JsonValueKind.Null)
+        {
+            throw new BilibiliApiException("番剧信息获取失败", 0, "响应缺少 result", api);
+        }
         string cover = result.GetProperty("cover").ToString();
         string title = result.GetProperty("title").ToString();
         string desc = result.GetProperty("evaluate").ToString();

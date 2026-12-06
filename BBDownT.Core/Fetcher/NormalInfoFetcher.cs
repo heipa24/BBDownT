@@ -1,4 +1,5 @@
 ﻿using BBDownT.Core.Entity;
+using BBDownT.Core.Util;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -9,12 +10,19 @@ namespace BBDownT.Core.Fetcher;
 
 public partial class NormalInfoFetcher : IFetcher
 {
-    public async Task<VInfo> FetchAsync(string id)
+    public Task<VInfo> FetchAsync(string id) => FetchAsync(id, url => GetWebSourceAsync(url));
+
+    internal static async Task<VInfo> FetchAsync(string id, Func<string, Task<string>> fetch)
     {
         string api = $"https://api.bilibili.com/x/web-interface/view?aid={id}";
-        string json = await GetWebSourceAsync(api);
+        string json = await fetch(api);
         using var infoJson = JsonDocument.Parse(json);
-        var data = infoJson.RootElement.GetProperty("data");
+        var root = infoJson.RootElement;
+        BilibiliApiException.ThrowIfError(root, "稿件信息获取失败", api);
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind == JsonValueKind.Null)
+        {
+            throw new BilibiliApiException("稿件信息获取失败", 0, "响应缺少 data", api);
+        }
         string title = data.GetProperty("title").ToString();
         string desc = data.GetProperty("desc").ToString();
         string pic = data.GetProperty("pic").ToString();

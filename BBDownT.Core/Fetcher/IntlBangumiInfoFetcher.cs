@@ -1,4 +1,5 @@
 ﻿using BBDownT.Core.Entity;
+using BBDownT.Core.Util;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using static BBDownT.Core.Util.HTTPUtil;
@@ -16,7 +17,12 @@ public partial class IntlBangumiInfoFetcher : IFetcher
                      $"/intl/gateway/v2/ogv/view/app/season?ep_id={id}&platform=android&s_locale=zh_SG&mobi_app=bstar_a" + (Config.TOKEN != "" ? $"&access_key={Config.TOKEN}" : "");
         string json = (await fetch(api)).Replace("\\/", "/");
         using var infoJson = JsonDocument.Parse(json);
-        var result = infoJson.RootElement.GetProperty("result");
+        var root = infoJson.RootElement;
+        BilibiliApiException.ThrowIfError(root, "番剧信息获取失败（国际版）", api);
+        if (!root.TryGetProperty("result", out var result) || result.ValueKind == JsonValueKind.Null)
+        {
+            throw new BilibiliApiException("番剧信息获取失败（国际版）", 0, "响应缺少 result", api);
+        }
         string seasonId = result.GetProperty("season_id").ToString();
         string cover = result.GetProperty("cover").ToString();
         string title = result.GetProperty("title").ToString();

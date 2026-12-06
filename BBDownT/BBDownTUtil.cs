@@ -234,31 +234,79 @@ static partial class BBDownTUtil
         return Core.Util.BilibiliBvConverter.Decode(bv).ToString();
     }
 
-    private static async Task<string> GetEpidBySSIdAsync(string ssid)
+    internal static async Task<string> GetEpidBySSIdAsync(string ssid, Func<string, Task<string>>? fetch = null)
     {
+        fetch ??= url => GetWebSourceAsync(url);
         string api = $"https://api.bilibili.com/pugv/view/web/season?season_id={ssid}";
-        string json = await GetWebSourceAsync(api);
+        string json = await fetch(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = jDoc.RootElement.GetProperty("data").GetProperty("episodes").EnumerateArray().First().GetProperty("id").ToString();
-        return epId;
+        var root = jDoc.RootElement;
+        BilibiliApiException.ThrowIfError(root, "课程信息获取失败", api);
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind == JsonValueKind.Null
+            || !data.TryGetProperty("episodes", out var episodes)
+            || episodes.ValueKind != JsonValueKind.Array
+            || episodes.GetArrayLength() == 0)
+        {
+            throw new BilibiliApiException("课程信息获取失败", -404, "课程没有可解析的剧集", api);
+        }
+
+        return episodes[0].GetProperty("id").ToString();
     }
 
-    private static async Task<string> GetEpIdByBangumiSSIdAsync(string ssId)
+    internal static async Task<string> GetEpIdByBangumiSSIdAsync(string ssId, Func<string, Task<string>>? fetch = null)
     {
+        fetch ??= url => GetWebSourceAsync(url);
         string api = $"https://{Core.Config.EPHOST}/pgc/view/web/season?season_id={ssId}";
-        string json = await GetWebSourceAsync(api);
+        string json = await fetch(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = jDoc.RootElement.GetProperty("result").GetProperty("episodes").EnumerateArray().First().GetProperty("id").ToString();
-        return epId;
+        var root = jDoc.RootElement;
+        BilibiliApiException.ThrowIfError(root, "番剧信息获取失败", api);
+        if (!root.TryGetProperty("result", out var result) || result.ValueKind == JsonValueKind.Null
+            || !result.TryGetProperty("episodes", out var episodes)
+            || episodes.ValueKind != JsonValueKind.Array
+            || episodes.GetArrayLength() == 0)
+        {
+            throw new BilibiliApiException("番剧信息获取失败", -404, "番剧没有可解析的剧集", api);
+        }
+
+        return episodes[0].GetProperty("id").ToString();
     }
 
-    private static async Task<string> GetEpIdByMDAsync(string mdId)
+    internal static async Task<string> GetEpIdByMDAsync(string mdId, Func<string, Task<string>>? fetch = null)
     {
+        fetch ??= url => GetWebSourceAsync(url);
         string api = $"https://api.bilibili.com/pgc/review/user?media_id={mdId}";
-        string json = await GetWebSourceAsync(api);
+        string json = await fetch(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = jDoc.RootElement.GetProperty("result").GetProperty("media").GetProperty("new_ep").GetProperty("id").ToString();
-        return epId;
+        var root = jDoc.RootElement;
+        BilibiliApiException.ThrowIfError(root, "媒体信息获取失败", api);
+        if (!root.TryGetProperty("result", out var result) || result.ValueKind == JsonValueKind.Null
+            || !result.TryGetProperty("media", out var media) || media.ValueKind == JsonValueKind.Null)
+        {
+            throw new BilibiliApiException("媒体信息获取失败", -404, "媒体不存在或已下架", api);
+        }
+
+        string title = media.TryGetProperty("title", out var titleNode) && titleNode.ValueKind == JsonValueKind.String
+            ? titleNode.GetString() ?? ""
+            : "";
+        string seasonId = "0";
+        if (media.TryGetProperty("season_id", out var seasonNode))
+        {
+            seasonId = seasonNode.ValueKind switch
+            {
+                JsonValueKind.Number => seasonNode.GetInt64().ToString(),
+                JsonValueKind.String => seasonNode.GetString() ?? "0",
+                _ => "0"
+            };
+        }
+        if (string.IsNullOrWhiteSpace(title) || seasonId == "0"
+            || !media.TryGetProperty("new_ep", out var newEp) || newEp.ValueKind == JsonValueKind.Null
+            || !newEp.TryGetProperty("id", out var epIdNode))
+        {
+            throw new BilibiliApiException("媒体信息获取失败", -404, "媒体不存在或已下架", api);
+        }
+
+        return epIdNode.ToString();
     }
 
     /// <summary>
