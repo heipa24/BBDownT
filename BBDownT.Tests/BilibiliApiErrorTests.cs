@@ -142,8 +142,37 @@ public class BilibiliApiErrorTests
         Assert.Contains("请求错误", Program.DescribeBilibiliFailure(-400, "请求错误", "ugc"));
         Assert.Contains("权限不足", Program.DescribeBilibiliFailure(-403, "权限不足", "ugc"));
         Assert.Contains("风控", Program.DescribeBilibiliFailure(-412, "请求被拦截", "ss"));
-        Assert.Contains("过于频繁", Program.DescribeBilibiliFailure(-509, "请求过于频繁", "ugc"));
         Assert.Contains("国际版", Program.DescribeBilibiliFailure(10003003, "该地区无法访问", "ep"));
+    }
+
+    [Theory]
+    [InlineData(-101, "ugc", "Cookie")]
+    [InlineData(-102, "ugc", "封停")]
+    [InlineData(-352, "ugc", "签名")]
+    [InlineData(-401, "ugc", "未认证")]
+    [InlineData(-509, "ugc", "超出限制")]
+    [InlineData(-688, "ep", "地理区域限制")]
+    [InlineData(-688, "ugc", "地理区域限制")]
+    [InlineData(-689, "ss", "版权")]
+    [InlineData(-799, "ugc", "过于频繁")]
+    [InlineData(-500, "ugc", "服务器错误")]
+    [InlineData(-503, "ugc", "过载")]
+    [InlineData(-504, "ugc", "超时")]
+    public void DescribeBilibiliFailure_CoversCommonErrorCodes(int code, string kind, string expectedFragment)
+    {
+        string message = Program.DescribeBilibiliFailure(code, "", kind);
+
+        Assert.Contains(expectedFragment, message);
+        Assert.DoesNotContain("B站接口返回错误", message);
+    }
+
+    [Fact]
+    public void DescribeBilibiliFailure_UnknownCode_KeepsCodeAndServerMessage()
+    {
+        string message = Program.DescribeBilibiliFailure(123456, "未知错误", "ugc");
+
+        Assert.Contains("123456", message);
+        Assert.Contains("未知错误", message);
     }
 
     [Theory]
