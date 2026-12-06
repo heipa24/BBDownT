@@ -34,6 +34,18 @@ public class BilibiliApiErrorTests
     }
 
     [Fact]
+    public void ThrowIfError_FallsBackToMsgField()
+    {
+        using var document = JsonDocument.Parse("""{"code":-403,"msg":"权限不足"}""");
+
+        var ex = Assert.Throws<BilibiliApiException>(
+            () => BilibiliApiException.ThrowIfError(document.RootElement, "稿件信息获取失败", "test"));
+
+        Assert.Equal(-403, ex.Code);
+        Assert.Equal("权限不足", ex.ServerMessage);
+    }
+
+    [Fact]
     public async Task NormalInfoFetcher_62002_IsTypedInsteadOfKeyNotFound()
     {
         var ex = await Assert.ThrowsAsync<BilibiliApiException>(() =>
@@ -122,10 +134,15 @@ public class BilibiliApiErrorTests
     {
         Assert.Contains("删除", Program.DescribeBilibiliFailure(62002, "稿件不可见", "ugc"));
         Assert.Contains("UP 主", Program.DescribeBilibiliFailure(62012, "62012", "ugc"));
+        Assert.Contains("审核", Program.DescribeBilibiliFailure(62004, "稿件审核中", "ugc"));
         Assert.Contains("地区", Program.DescribeBilibiliFailure(-404, "啥都木有", "ep", true));
         Assert.Contains("不存在", Program.DescribeBilibiliFailure(-404, "啥都木有", "ep", false));
         Assert.Contains("课程", Program.DescribeBilibiliFailure(-404, "啥都木有", "cheese"));
         Assert.Contains("媒体", Program.DescribeBilibiliFailure(-404, "啥都木有", "md"));
+        Assert.Contains("请求错误", Program.DescribeBilibiliFailure(-400, "请求错误", "ugc"));
+        Assert.Contains("权限不足", Program.DescribeBilibiliFailure(-403, "权限不足", "ugc"));
+        Assert.Contains("风控", Program.DescribeBilibiliFailure(-412, "请求被拦截", "ss"));
+        Assert.Contains("过于频繁", Program.DescribeBilibiliFailure(-509, "请求过于频繁", "ugc"));
         Assert.Contains("国际版", Program.DescribeBilibiliFailure(10003003, "该地区无法访问", "ep"));
     }
 

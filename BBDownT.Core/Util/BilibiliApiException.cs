@@ -39,6 +39,12 @@ public sealed class BilibiliApiException : Exception
         {
             message = messageNode.GetString() ?? "";
         }
+        else if (root.TryGetProperty("msg", out JsonElement msgNode)
+            && msgNode.ValueKind == JsonValueKind.String)
+        {
+            // 部分接口用 msg 字段返回错误信息，兜底读取，避免默认分支丢掉服务端原文。
+            message = msgNode.GetString() ?? "";
+        }
 
         throw new BilibiliApiException(context, code, message, api);
     }
