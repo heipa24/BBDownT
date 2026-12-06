@@ -899,6 +899,10 @@ partial class Program
                 myOption.UseAppApi, firstEncoding ?? string.Empty, quality ?? progressiveSelection.RequestedQuality, language);
         // 阶段边界: 每个分P清一次缓冲; 下方 goto 重试不清, 以便保留各次尝试的记录
         ClearRecentDebugLines();
+        LogDebug("下载上下文: input={0} | aidOri={1} | api={2} | P{3} | aid={4} | cid={5} | epid={6}",
+            input, aidOri, apiType, p.index, p.aid, p.cid, p.epid);
+        LogDebug("下载上下文: title={0} | pageTitle={1} | duration={2} | audio={3} | encoding={4} | savePathFormat={5}",
+            vInfo.Title, p.title, FormatTime(p.dur), myOption.AudioLanguage ?? "", firstEncoding ?? "", savePathFormat);
         downloadPage:
         try
         {
@@ -1084,6 +1088,9 @@ partial class Program
                 if (ShouldSplitOutputDirectory(myOption))
                     savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 LogDebug("Format After: " + savePath);
+                LogDebug("下载上下文: type=DASH | P{0} | videoId={1} | dfn={2} | res={3} | codecs={4} | bandwidth={5} | audioId={6} | audioDfn={7} | audioCodecs={8} | audioBandwidth={9} | savePath={10}",
+                    p.index, selectedVideo?.id ?? "", selectedVideo?.dfn ?? "", selectedVideo?.res ?? "", selectedVideo?.codecs ?? "", selectedVideo?.bandwith ?? 0,
+                    selectedAudio?.id ?? "", selectedAudio?.dfn ?? "", selectedAudio?.codecs ?? "", selectedAudio?.bandwith ?? 0, savePath);
 
                 // 试看响应里的轨道是试看级别的, 不能当作当初下载的流写进 bbdownt.json; view 级字段不受影响
                 pageDetails = BbdowntPageDetails.From(p, selectedVideo, selectedAudio, includeStream: !parsedResult.IsPreviewOnly, myOption);
@@ -1347,6 +1354,9 @@ partial class Program
                     savePath = BangumiOutputDirectoryResolver.Apply(savePath, vInfo, title);
                 // DURL/分段流没有可选轨道, 只写 view 级字段; 试看响应同样不写流级信息
                 pageDetails = BbdowntPageDetails.From(p, null, null, includeStream: !parsedResult.IsPreviewOnly, myOption);
+                var durlTrack = parsedResult.VideoTracks.FirstOrDefault();
+                LogDebug("下载上下文: type=DURL | P{0} | clips={1} | dfn={2} | res={3} | codecs={4} | savePath={5}",
+                    p.index, clips.Count, durlTrack?.dfn ?? "", durlTrack?.res ?? "", durlTrack?.codecs ?? "", savePath);
                 if (IsUsableArtifact(savePath))
                 {
                     if (HandlePreviewExistingOutput(parsedResult, myOption, savePath) is { } previewOutcome)
@@ -1904,7 +1914,13 @@ partial class Program
         {
             return "仅凭以上信息通常无法定位问题: 请加 --debug 重跑, 完整堆栈与接口原始响应会一并打印到屏幕上, 反馈问题时请直接粘贴整段输出!";
         }
-        return $"{Environment.NewLine}---- 出错前最近的调试信息(加 --debug 可得到完整日志) ----{Environment.NewLine}{recent}{Environment.NewLine}---- 调试信息结束 ----";
+        string summary = DebugContextFormatter.Summarize(recent);
+        var (formatted, truncated) = DebugContextFormatter.FormatDetailed(recent);
+        string header = truncated
+            ? "---- 出错前最近的调试信息（已截断；加 --debug 可得到完整日志） ----"
+            : "---- 出错前最近的调试信息（加 --debug 可得到完整日志） ----";
+        string summaryLine = summary.Length == 0 ? "" : summary + Environment.NewLine;
+        return $"{Environment.NewLine}{header}{Environment.NewLine}{summaryLine}{formatted}{Environment.NewLine}---- 调试信息结束 ----";
     }
 
     private static List<string> FindStageDebugSections(Exception e)
